@@ -18,7 +18,8 @@ commands:
 secrets:
   # Any field named like a secret (encrypted-password, preshared-key-encrypted,
   # privacy-password ...) with a single value; not containers ("... {").
-  - pattern: '^(\s*[\w-]*(?:password|passphrase|secret|preshared-key)[\w-]*) (?:"[^"]*"|[^\s{]+)$'
+  # ... but not settings like "password-memory 0".
+  - pattern: '^(\s*[\w-]*(?:password|passphrase|secret|preshared-key)(?:-encrypted)?) (?:"[^"]*"|[^\s{]+)$'
     replace: '$1 <removed>'
   - pattern: '^(\s*(?:community-name|bind-pw)) \S+'
     replace: '$1 <removed>'

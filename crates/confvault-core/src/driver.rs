@@ -618,7 +618,8 @@ mod tests {
         ];
         for (name, input, want) in cases {
             let d = drivers.get(name).unwrap_or_else(|| panic!("no driver {name}"));
-            let got = d.secrets.iter().fold(input.to_string(), |t, r| r.apply(&t));
+            // The full path a backup takes: driver rules, then the safety net.
+            let got = crate::secrets::mask(Some(&d), input);
             assert_eq!(&got, want, "{name}");
         }
     }

@@ -96,8 +96,27 @@ impl Store {
         Ok(())
     }
 
+    /// The last clean-up. One marked running whose lock nobody holds was cut
+    /// off (the server stopped mid-run): report it as interrupted, so it
+    /// doesn't block new clean-ups forever.
     pub async fn last_scrub(&self) -> Result<Option<ScrubReport>> {
-        self.setting(LAST_SCRUB_KEY).await
+        let Some(mut r) = self.setting::<ScrubReport>(LAST_SCRUB_KEY).await? else {
+            return Ok(None);
+        };
+        if r.running {
+            let held: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' \
+                 AND objsubid = 1 AND granted AND ((classid::bigint << 32) | objid::bigint) = $1)",
+            )
+            .bind(crate::retention::LOCK_ID)
+            .fetch_one(&self.pool)
+            .await?;
+            if !held {
+                r.running = false;
+                r.error = Some("interrupted: the server stopped before the clean-up finished; run it again".into());
+            }
+        }
+        Ok(Some(r))
     }
 
     /// Devices whose latest backup has lines that look like secrets.
@@ -292,5 +311,11 @@ mod tests {
         }
         assert_eq!(s.scrub_history(false, &mask).await.unwrap().unwrap().versions_changed, 0);
         assert!(!s.last_scrub().await.unwrap().unwrap().running);
+
+        // A report left "running" by a server that stopped mid-run.
+        let stale = ScrubReport { running: true, ..Default::default() };
+        s.put_setting(LAST_SCRUB_KEY, &stale, None).await.unwrap();
+        let r = s.last_scrub().await.unwrap().unwrap();
+        assert!(!r.running && r.error.is_some(), "{r:?}");
     }
 }

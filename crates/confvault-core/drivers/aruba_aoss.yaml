@@ -30,6 +30,6 @@ secrets:
     replace: '$1 <removed>'
   - pattern: '^(\s*(?:radius|tacacs)-server .*\b(?:key|encrypted-key)) (?:"[^"]*"|\S+)'
     replace: '$1 <removed>'
-  - pattern: '^(\s*(?:key|encrypted-key|password)) (?:"[^"]*"|\S+)$'
+  - pattern: '^(\s*(?:key|encrypted-key)) (?:"[^"]*"|\S+)$'
     replace: '$1 <removed>'
 exit: logout

@@ -29,12 +29,17 @@ const TYPE_WORDS: &[&str] = &[
     "clear", "hidden", "hash", "sha1", "sha256", "sha512", "md5", "ascii", "hex",
 ];
 
-/// Tokens after a keyword that are not a value: settings about passwords.
+/// Tokens after a keyword that are not a value: settings about passwords
+/// ("password aging 90", "no password strength-check") and plain words of
+/// banner text ("your password is personal").
 const NOT_A_VALUE: &[&str] = &[
     "{", "}", "[", "]", "=", "encryption", "required", "prompt", "policy", "min-length",
-    "none", "disable", "disabled", "enable", "enabled", "aaa", "recovery", "change",
-    "expire", "expiry", "history", "lifetime", "strength", "complexity", "manager",
-    "operator", "user-name", "level", "privilege", "all",
+    "minimum-length", "max-length", "maximum-length", "length", "none", "disable", "disabled",
+    "enable", "enabled", "aaa", "recovery", "change", "expire", "expiry", "expiration",
+    "history", "lifetime", "aging", "strength", "strength-check", "complexity",
+    "configuration-control", "manager", "operator", "user-name", "level", "privilege", "all",
+    "retry", "retries", "lockout", "reuse", "attempts", "minimum", "maximum", "is", "are",
+    "was", "will", "must", "may", "and", "or", "the", "a", "an", "to", "for", "of", "with",
 ];
 
 /// Hide the value after secret-like keywords, on lines the driver did not
@@ -46,7 +51,11 @@ pub fn safety_net(text: &str) -> String {
             Some(b) => (b, "\n"),
             None => (line, ""),
         };
-        if body.contains(REMOVED) || is_section_header(body) {
+        // "no password strength-check": a negated command holds no secret.
+        if body.contains(REMOVED)
+            || is_section_header(body)
+            || body.trim_start().starts_with("no ")
+        {
             out.push_str(line);
             continue;
         }

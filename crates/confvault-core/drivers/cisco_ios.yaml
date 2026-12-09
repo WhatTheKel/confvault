@@ -46,11 +46,9 @@ secrets:
     replace: '$1 <removed>'
   - pattern: '^(\s*neighbor \S+ password(?: \d+)?) \S+'
     replace: '$1 <removed>'
-  # Anywhere in a line: "password 7 ...", "secret 5 ..." (ip ftp password,
-  # ppp pap sent-username x password, isis password ...). Not
-  # "service password-encryption" (no space after the keyword).
-  - pattern: '\b((?:password|secret)(?: [0-9]{1,2})?) \S+'
-    replace: '$1 <removed>'
+  # "password"/"secret" elsewhere in a line (ip ftp password, ppp pap
+  # sent-username x password ...) is left to the shared safety net, which
+  # knows not to touch "password encryption aes".
   # " key 7 ..." after other words ("server-private 10.0.0.9 key 7 ..."),
   # but not "message-digest-key 1 md5".
   - pattern: '(^|\s)(key [0-9]) \S+'
