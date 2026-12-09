@@ -36,7 +36,8 @@ async fn backup(s: &Store, hostname: &str, config: &str) {
         config,
         None,
         Duration::ZERO,
-        chrono::Utc::now() + chrono::Duration::hours(1), None,
+        chrono::Utc::now() + chrono::Duration::hours(1),
+        None,
     )
     .await
     .unwrap();
@@ -49,7 +50,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .args(args)
         .output()
         .unwrap();
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -62,7 +67,9 @@ async fn exports_history_follows_inventory_and_rebuilds() {
         eprintln!("git not installed; skipping");
         return;
     }
-    s.upsert_credential("default", "u", "p", None).await.unwrap();
+    s.upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
     // One at a time: a claim takes every due device.
     device(&s, "sw1", "dc1").await;
     backup(&s, "sw1", "hostname sw1\nvlan 10\n").await;
@@ -97,7 +104,10 @@ async fn exports_history_follows_inventory_and_rebuilds() {
         git(&dir, &["log", "--format=%s|%an", "main"]),
         "sw1: +1 -1 lines|Net Ops\nsw2: first backup|Net Ops\nsw1: first backup|Net Ops\n"
     );
-    assert_eq!(git(&dir, &["show", "main:dc1/sw1"]), "hostname sw1\nvlan 20\n");
+    assert_eq!(
+        git(&dir, &["show", "main:dc1/sw1"]),
+        "hostname sw1\nvlan 20\n"
+    );
     assert_eq!(git(&dir, &["show", "main:dc_2_core/sw2"]), "hostname sw2\n");
     assert_eq!(
         s.git_export_status().await.unwrap().running_since,
@@ -116,7 +126,10 @@ async fn exports_history_follows_inventory_and_rebuilds() {
     let st = ex.run_once().await.unwrap().unwrap();
     assert_eq!(st.error, None);
     assert_eq!(st.committed, 1);
-    assert_eq!(git(&dir, &["ls-tree", "-r", "--name-only", "main"]), "dc3/sw2\n");
+    assert_eq!(
+        git(&dir, &["ls-tree", "-r", "--name-only", "main"]),
+        "dc3/sw2\n"
+    );
     assert_eq!(
         git(&dir, &["show", "main:dc3/sw2"]),
         "hostname sw2\nntp server 192.0.2.9\n"
@@ -129,7 +142,10 @@ async fn exports_history_follows_inventory_and_rebuilds() {
     device(&s, "sw2", "dc4").await;
     let st = ex.run_once().await.unwrap().unwrap();
     assert_eq!(st.committed, 0);
-    assert_eq!(git(&dir, &["ls-tree", "-r", "--name-only", "main"]), "dc4/sw2\n");
+    assert_eq!(
+        git(&dir, &["ls-tree", "-r", "--name-only", "main"]),
+        "dc4/sw2\n"
+    );
     assert_eq!(
         git(&dir, &["log", "--format=%s", "-1", "main"]),
         "Inventory: move 1 device(s) to a new group\n"
@@ -143,7 +159,10 @@ async fn exports_history_follows_inventory_and_rebuilds() {
     assert_eq!(st.error, None);
     assert_eq!(st.committed, 2);
     assert_eq!(st.exported_through, Some(through));
-    assert_eq!(git(&dir, &["ls-tree", "-r", "--name-only", "main"]), "dc4/sw2\n");
+    assert_eq!(
+        git(&dir, &["ls-tree", "-r", "--name-only", "main"]),
+        "dc4/sw2\n"
+    );
 
     // Export failures are reported in the status, not lost.
     s.set_git_export_config(
@@ -227,16 +246,29 @@ async fn scale() {
 
     let dir = std::env::temp_dir().join(format!("cv-git-scale-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    s.set_git_export_config(GitExportConfig { enabled: true, ..Default::default() }, None)
-        .await
-        .unwrap();
+    s.set_git_export_config(
+        GitExportConfig {
+            enabled: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
     let ex = GitExporter::without_settle(s.clone(), dir.clone());
     let t = Instant::now();
     let st = ex.run_once().await.unwrap().unwrap();
     assert_eq!(st.error, None);
-    eprintln!("initial export: {} commits in {:?}", st.committed, t.elapsed());
+    eprintln!(
+        "initial export: {} commits in {:?}",
+        st.committed,
+        t.elapsed()
+    );
     let size = Command::new("du").arg("-sh").arg(&dir).output().unwrap();
-    eprintln!("repository: {}", String::from_utf8_lossy(&size.stdout).trim());
+    eprintln!(
+        "repository: {}",
+        String::from_utf8_lossy(&size.stdout).trim()
+    );
 
     let t = Instant::now();
     let st = ex.run_once().await.unwrap().unwrap();
@@ -255,7 +287,11 @@ async fn scale() {
     let t = Instant::now();
     let st = ex.run_once().await.unwrap().unwrap();
     assert_eq!(st.error, None);
-    eprintln!("incremental: {} commits (~{n} expected) in {:?}", st.committed, t.elapsed());
+    eprintln!(
+        "incremental: {} commits (~{n} expected) in {:?}",
+        st.committed,
+        t.elapsed()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -267,14 +303,22 @@ async fn leaves_files_it_did_not_write() {
     if Command::new("git").arg("--version").output().is_err() {
         return;
     }
-    s.upsert_credential("default", "u", "p", None).await.unwrap();
+    s.upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
     device(&s, "sw1", "dc1").await;
     backup(&s, "sw1", "hostname sw1\n").await;
     let dir = std::env::temp_dir().join(format!("cv-git-test2-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    s.set_git_export_config(GitExportConfig { enabled: true, ..Default::default() }, None)
-        .await
-        .unwrap();
+    s.set_git_export_config(
+        GitExportConfig {
+            enabled: true,
+            ..Default::default()
+        },
+        None,
+    )
+    .await
+    .unwrap();
     let ex = GitExporter::without_settle(s.clone(), dir.clone());
     ex.run_once().await.unwrap().unwrap();
 
@@ -305,7 +349,11 @@ async fn leaves_files_it_did_not_write() {
     );
     // A new branch starts over, and becomes the repository's default.
     s.set_git_export_config(
-        GitExportConfig { enabled: true, branch: "configs".into(), ..Default::default() },
+        GitExportConfig {
+            enabled: true,
+            branch: "configs".into(),
+            ..Default::default()
+        },
         None,
     )
     .await
@@ -321,10 +369,14 @@ async fn host_key_reset_during_a_run_is_kept() {
     let Some(s) = confvault_store::testing::store().await else {
         return;
     };
-    s.set_git_ssh_key("PRIVATE", "ssh-ed25519 AAAA test", None).await.unwrap();
+    s.set_git_ssh_key("PRIVATE", "ssh-ed25519 AAAA test", None)
+        .await
+        .unwrap();
     s.set_git_https_token(Some("tok"), None).await.unwrap();
     // A run that started with no host key learns one.
-    s.set_git_known_hosts(None, "host ssh-ed25519 K1\n").await.unwrap();
+    s.set_git_known_hosts(None, "host ssh-ed25519 K1\n")
+        .await
+        .unwrap();
     let g = s.git_secrets().await.unwrap();
     assert_eq!(g.known_hosts.as_deref(), Some("host ssh-ed25519 K1\n"));
     assert_eq!(g.ssh_private_key.as_deref(), Some("PRIVATE"));
@@ -336,13 +388,19 @@ async fn host_key_reset_during_a_run_is_kept() {
     s.set_git_known_hosts(Some("host ssh-ed25519 K1\n"), "host ssh-ed25519 K1\n")
         .await
         .unwrap();
-    s.set_git_known_hosts(Some("host ssh-ed25519 K1\n"), "host ssh-ed25519 K1\nother x\n")
-        .await
-        .unwrap();
+    s.set_git_known_hosts(
+        Some("host ssh-ed25519 K1\n"),
+        "host ssh-ed25519 K1\nother x\n",
+    )
+    .await
+    .unwrap();
     let g = s.git_secrets().await.unwrap();
     assert_eq!(g.known_hosts, None);
     // Other fields untouched; removing the token leaves the key.
     s.set_git_https_token(None, None).await.unwrap();
     let g = s.git_secrets().await.unwrap();
-    assert_eq!((g.https_token, g.ssh_private_key.as_deref()), (None, Some("PRIVATE")));
+    assert_eq!(
+        (g.https_token, g.ssh_private_key.as_deref()),
+        (None, Some("PRIVATE"))
+    );
 }

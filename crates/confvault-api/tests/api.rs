@@ -579,7 +579,8 @@ async fn devices_crud_import_versions_and_diff() {
             "hostname sw1\nvlan 10\n",
             None,
             Duration::ZERO,
-            now, None,
+            now,
+            None,
         )
         .await
         .unwrap();
@@ -599,7 +600,8 @@ async fn devices_crud_import_versions_and_diff() {
             "hostname sw1\nvlan 20\n",
             None,
             Duration::ZERO,
-            now, None,
+            now,
+            None,
         )
         .await
         .unwrap();
@@ -1282,7 +1284,13 @@ async fn secrets_setting_warnings_and_history_clean_up() {
         .await;
     assert_eq!(st, StatusCode::OK);
     let (_, r, _) = t.call("GET", "/settings/secrets", a, None).await;
-    assert_eq!((r["policy"]["mask"].clone(), r["devices_with_warnings"].clone()), (json!(false), json!(0)));
+    assert_eq!(
+        (
+            r["policy"]["mask"].clone(),
+            r["devices_with_warnings"].clone()
+        ),
+        (json!(false), json!(0))
+    );
     let (st, _, _) = t.call("POST", "/settings/secrets/scrub", a, None).await;
     assert_eq!(st, StatusCode::CONFLICT);
     let (_, log, _) = t
@@ -1299,7 +1307,12 @@ async fn secrets_setting_warnings_and_history_clean_up() {
     .await;
     let olly = t.login("olly", "olly-password-123").await;
     let (st, _, _) = t
-        .call("PUT", "/settings/secrets", Auth::Cookie(&olly), Some(json!({"mask": true})))
+        .call(
+            "PUT",
+            "/settings/secrets",
+            Auth::Cookie(&olly),
+            Some(json!({"mask": true})),
+        )
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }

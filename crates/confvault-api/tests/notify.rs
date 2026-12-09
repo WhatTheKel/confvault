@@ -36,17 +36,26 @@ async fn claim(s: &Store, hostname: &str) -> i64 {
 
 async fn ok(s: &Store, hostname: &str, config: &str) {
     let id = claim(s, hostname).await;
-    s.finish_success(id, "w", config, None, Duration::ZERO, chrono::Utc::now(), None)
-        .await
-        .unwrap();
+    s.finish_success(
+        id,
+        "w",
+        config,
+        None,
+        Duration::ZERO,
+        chrono::Utc::now(),
+        None,
+    )
+    .await
+    .unwrap();
 }
 
 async fn fail(s: &Store, hostname: &str, error: &str) {
     let id = claim(s, hostname).await;
-    assert!(s
-        .finish_failure(id, "w", error, Duration::ZERO, chrono::Utc::now())
-        .await
-        .unwrap());
+    assert!(
+        s.finish_failure(id, "w", error, Duration::ZERO, chrono::Utc::now())
+            .await
+            .unwrap()
+    );
 }
 
 #[derive(Default)]
@@ -57,7 +66,10 @@ struct Received {
 
 /// A webhook receiver: records each request, answers with `status`.
 async fn webhook_server() -> (String, Arc<Mutex<Received>>) {
-    let got = Arc::new(Mutex::new(Received { status: 200, ..Default::default() }));
+    let got = Arc::new(Mutex::new(Received {
+        status: 200,
+        ..Default::default()
+    }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/hook", listener.local_addr().unwrap());
     let g = got.clone();
@@ -90,7 +102,9 @@ async fn webhook_server() -> (String, Arc<Mutex<Received>>) {
                     g.requests.push((headers, String::from_utf8(body).unwrap()));
                     g.status
                 };
-                let resp = format!("HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+                let resp = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok"
+                );
                 r.get_mut().write_all(resp.as_bytes()).await.unwrap();
             });
         }
@@ -151,7 +165,11 @@ fn webhook(url: &str) -> ChannelInput {
         name: "hook".into(),
         kind: ChannelKind::Webhook,
         enabled: true,
-        events: vec!["backup_failed".into(), "backup_recovered".into(), "config_changed".into()],
+        events: vec![
+            "backup_failed".into(),
+            "backup_recovered".into(),
+            "config_changed".into(),
+        ],
         groups: vec![],
         failures_before_alert: 2,
         email: None,
@@ -166,7 +184,9 @@ async fn events_are_delivered_as_digests() {
     let Some(s) = confvault_store::testing::store().await else {
         return;
     };
-    s.upsert_credential("default", "u", "p", None).await.unwrap();
+    s.upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
     device(&s, "sw1").await;
 
     // No channel yet: nothing is recorded.
@@ -176,9 +196,15 @@ async fn events_are_delivered_as_digests() {
     assert!(s.events_after(0, 100).await.unwrap().is_empty());
 
     let (url, got) = webhook_server().await;
-    let ch = s.create_channel(webhook(&url), Some("admin")).await.unwrap();
+    let ch = s
+        .create_channel(webhook(&url), Some("admin"))
+        .await
+        .unwrap();
     assert!(ch.has_signing_secret);
-    assert_eq!(ch.url_hint.as_deref(), Some(&*format!("{}/…", url.trim_end_matches("/hook"))));
+    assert_eq!(
+        ch.url_hint.as_deref(),
+        Some(&*format!("{}/…", url.trim_end_matches("/hook")))
+    );
     let n = Notifier::new(s.clone(), Some("https://cv.example.com".into()));
 
     // One failure is under the threshold of 2; the second alerts; the third
@@ -190,11 +216,25 @@ async fn events_are_delivered_as_digests() {
     assert_eq!(n.run_once().await.unwrap(), Some(1));
     let (headers, body) = got.lock().unwrap().requests[0].clone();
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["summary"], "Confvault: 1 backup failing, 1 backup recovered, 1 config changed");
-    let kinds: Vec<_> = v["events"].as_array().unwrap().iter().map(|e| e["kind"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["backup_failed", "backup_recovered", "config_changed"]);
+    assert_eq!(
+        v["summary"],
+        "Confvault: 1 backup failing, 1 backup recovered, 1 config changed"
+    );
+    let kinds: Vec<_> = v["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["backup_failed", "backup_recovered", "config_changed"]
+    );
     assert_eq!(v["events"][0]["failures"], 2);
-    assert_eq!(v["events"][2]["url"], "https://cv.example.com/devices/sw1?view=changes&v=3");
+    assert_eq!(
+        v["events"][2]["url"],
+        "https://cv.example.com/devices/sw1?view=changes&v=3"
+    );
     // The signature checks out.
     let h = |k: &str| headers.iter().find(|(n, _)| n == k).unwrap().1.clone();
     let ts = h("x-confvault-timestamp");
@@ -206,7 +246,10 @@ async fn events_are_delivered_as_digests() {
         .arg(&body)
         .output()
         .unwrap();
-    assert_eq!(h("x-confvault-signature"), format!("sha256={}", String::from_utf8(sig.stdout).unwrap().trim()));
+    assert_eq!(
+        h("x-confvault-signature"),
+        format!("sha256={}", String::from_utf8(sig.stdout).unwrap().trim())
+    );
 
     // Nothing new: nothing sent.
     assert_eq!(n.run_once().await.unwrap(), Some(0));
@@ -216,7 +259,14 @@ async fn events_are_delivered_as_digests() {
     ok(&s, "sw1", "v4\n").await;
     assert_eq!(n.run_once().await.unwrap(), Some(0));
     let ch = s.channel(ch.id).await.unwrap();
-    assert!(ch.last_error.as_deref().unwrap().starts_with("the server answered 500"), "{:?}", ch.last_error);
+    assert!(
+        ch.last_error
+            .as_deref()
+            .unwrap()
+            .starts_with("the server answered 500"),
+        "{:?}",
+        ch.last_error
+    );
     assert!(ch.retry_at.is_some());
     assert_eq!(n.run_once().await.unwrap(), Some(0), "waits for retry_at");
     assert_eq!(got.lock().unwrap().requests.len(), 2);
@@ -227,11 +277,22 @@ async fn events_are_delivered_as_digests() {
     let last = got.lock().unwrap().requests.last().unwrap().1.clone();
     assert!(last.contains("\"version\":4"), "{last}");
     let d = s.deliveries(ch.id, 10).await.unwrap();
-    assert_eq!((d[0].events, d[0].error.is_none(), d[1].error.is_some()), (1, true, true));
+    assert_eq!(
+        (d[0].events, d[0].error.is_none(), d[1].error.is_some()),
+        (1, true, true)
+    );
 
     // A test message.
     assert_eq!(n.test(ch.id).await.unwrap(), Ok(()));
-    assert!(got.lock().unwrap().requests.last().unwrap().1.contains("\"test\":true"));
+    assert!(
+        got.lock()
+            .unwrap()
+            .requests
+            .last()
+            .unwrap()
+            .1
+            .contains("\"test\":true")
+    );
 
     // Delivered events are forgotten.
     s.prune_notifications().await.unwrap();
@@ -245,7 +306,11 @@ async fn events_are_delivered_as_digests() {
     let other = s.create_channel(other, None).await.unwrap();
     ok(&s, "sw1", "v5\n").await;
     let before = got.lock().unwrap().requests.len();
-    assert_eq!(n.run_once().await.unwrap(), Some(1), "only the first channel");
+    assert_eq!(
+        n.run_once().await.unwrap(),
+        Some(1),
+        "only the first channel"
+    );
     assert_eq!(got.lock().unwrap().requests.len(), before + 1);
     assert!(s.deliveries(other.id, 10).await.unwrap().is_empty());
 }
@@ -255,7 +320,9 @@ async fn email_channel_sends_mail() {
     let Some(s) = confvault_store::testing::store().await else {
         return;
     };
-    s.upsert_credential("default", "u", "p", None).await.unwrap();
+    s.upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
     device(&s, "core-sw1").await;
     let (port, mail) = smtp_server().await;
     let ch = s
@@ -290,7 +357,19 @@ async fn email_channel_sends_mail() {
     let mail = mail.lock().unwrap().clone();
     assert_eq!(mail.len(), 2);
     assert!(mail[0].contains("Subject: Confvault: test notification"));
-    assert!(mail[1].contains("Subject: Confvault: 1 backup failing"), "{}", mail[1]);
-    assert!(mail[1].contains("FAILED     core-sw1 (dc1): backup failed: connection refused"), "{}", mail[1]);
-    assert!(mail[1].contains("To: noc@example.com, oncall@example.com"), "{}", mail[1]);
+    assert!(
+        mail[1].contains("Subject: Confvault: 1 backup failing"),
+        "{}",
+        mail[1]
+    );
+    assert!(
+        mail[1].contains("FAILED     core-sw1 (dc1): backup failed: connection refused"),
+        "{}",
+        mail[1]
+    );
+    assert!(
+        mail[1].contains("To: noc@example.com, oncall@example.com"),
+        "{}",
+        mail[1]
+    );
 }

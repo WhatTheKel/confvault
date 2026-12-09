@@ -70,18 +70,23 @@ pub enum RemoteKind {
 /// `ssh://…`, `user@host:path` or `https://…`; nothing that could run a
 /// command or read local files.
 pub fn remote_kind(url: &str) -> std::result::Result<RemoteKind, String> {
-    let bad = || {
-        Err("use an ssh://, user@host:path or https:// remote URL".to_string())
-    };
+    let bad = || Err("use an ssh://, user@host:path or https:// remote URL".to_string());
     if url.starts_with('-') || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return bad();
     }
     if let Some(rest) = url.strip_prefix("https://") {
         let authority = rest.split('/').next().unwrap_or("");
-        if authority.rsplit_once('@').is_some_and(|(user, _)| user.contains(':')) {
+        if authority
+            .rsplit_once('@')
+            .is_some_and(|(user, _)| user.contains(':'))
+        {
             return Err("put the password or token in the token field, not in the URL".into());
         }
-        return if rest.is_empty() { bad() } else { Ok(RemoteKind::Https) };
+        return if rest.is_empty() {
+            bad()
+        } else {
+            Ok(RemoteKind::Https)
+        };
     }
     if url.starts_with("ssh://") {
         return Ok(RemoteKind::Ssh);
@@ -119,8 +124,7 @@ impl GitExportConfig {
             || b.contains("..")
             || b.contains("//")
             || b.contains("@{")
-            || b.chars()
-                .any(|c| c.is_control() || " ~^:?*[\\".contains(c))
+            || b.chars().any(|c| c.is_control() || " ~^:?*[\\".contains(c))
         {
             return Err(format!("{:?} is not a valid branch name", self.branch));
         }
@@ -260,7 +264,12 @@ impl Store {
 
     /// Replace the SSH deploy key (and forget the remote's host keys, so a
     /// changed server can be accepted again).
-    pub async fn set_git_ssh_key(&self, private: &str, public: &str, by: Option<&str>) -> Result<()> {
+    pub async fn set_git_ssh_key(
+        &self,
+        private: &str,
+        public: &str,
+        by: Option<&str>,
+    ) -> Result<()> {
         let private = B64.encode(self.crypto()?.encrypt(private));
         self.patch_secrets(
             serde_json::json!({
@@ -356,11 +365,11 @@ impl Store {
 
     /// Hostname and group of every device not retired.
     pub async fn active_device_groups(&self) -> Result<Vec<(String, String)>> {
-        Ok(sqlx::query_as(
-            "SELECT hostname, device_group FROM devices WHERE retired_at IS NULL",
+        Ok(
+            sqlx::query_as("SELECT hostname, device_group FROM devices WHERE retired_at IS NULL")
+                .fetch_all(&self.pool)
+                .await?,
         )
-        .fetch_all(&self.pool)
-        .await?)
     }
 }
 

@@ -164,11 +164,13 @@ pub fn self_signed_names(public_url: Option<&str>) -> Vec<String> {
     let mut names = vec!["localhost".to_string(), "127.0.0.1".to_string()];
     let host = public_url
         .and_then(|u| url::Url::parse(u).ok())
-        .and_then(|u| u.host().map(|h| match h {
-            // Certificates hold IPv6 addresses without brackets.
-            url::Host::Ipv6(a) => a.to_string(),
-            h => h.to_string(),
-        }));
+        .and_then(|u| {
+            u.host().map(|h| match h {
+                // Certificates hold IPv6 addresses without brackets.
+                url::Host::Ipv6(a) => a.to_string(),
+                h => h.to_string(),
+            })
+        });
     if let Some(h) = host.filter(|h| !names.contains(h)) {
         names.insert(0, h);
     }
@@ -344,7 +346,10 @@ async fn redirect_to_https(mut tcp: tokio::net::TcpStream) {
             }
         }
     };
-    if tokio::time::timeout(Duration::from_secs(5), read_head).await.is_err() {
+    if tokio::time::timeout(Duration::from_secs(5), read_head)
+        .await
+        .is_err()
+    {
         return;
     }
     let res = match https_location(&String::from_utf8_lossy(&buf)) {
@@ -362,11 +367,16 @@ fn https_location(head: &str) -> Option<String> {
     let mut lines = head.split("\r\n");
     let path = lines.next()?.split(' ').nth(1)?;
     let host = lines
-        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("host")))?
+        .find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.eq_ignore_ascii_case("host"))
+        })?
         .1
         .trim();
     let host_ok = !host.is_empty()
-        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
     let path_ok = path.starts_with('/')
         && !path.starts_with("//")
         && path.bytes().all(|b| b.is_ascii_graphic());
@@ -415,13 +425,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cv-tls-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let a = |n: &[&str]| {
-            let (c, _) = ensure_self_signed(&dir, n.iter().map(|s| s.to_string()).collect())
-                .unwrap();
+            let (c, _) =
+                ensure_self_signed(&dir, n.iter().map(|s| s.to_string()).collect()).unwrap();
             std::fs::read(c).unwrap()
         };
         let first = a(&["a.example", "localhost"]);
         assert_eq!(first, a(&["a.example", "localhost"]), "kept when unchanged");
-        assert_ne!(first, a(&["b.example", "localhost"]), "replaced for a new host");
+        assert_ne!(
+            first,
+            a(&["b.example", "localhost"]),
+            "replaced for a new host"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

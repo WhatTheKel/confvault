@@ -95,7 +95,10 @@ impl Store {
         self.setting(LAST_RUN_KEY).await
     }
 
-    pub(crate) async fn setting<T: serde::de::DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+    pub(crate) async fn setting<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>> {
         let v: Option<serde_json::Value> =
             sqlx::query_scalar("SELECT value FROM settings WHERE key = $1")
                 .bind(key)
@@ -108,7 +111,12 @@ impl Store {
         .transpose()
     }
 
-    pub(crate) async fn put_setting<T: Serialize>(&self, key: &str, v: &T, by: Option<&str>) -> Result<()> {
+    pub(crate) async fn put_setting<T: Serialize>(
+        &self,
+        key: &str,
+        v: &T,
+        by: Option<&str>,
+    ) -> Result<()> {
         let v = serde_json::to_value(v).map_err(|e| StoreError::Corrupt(e.to_string()))?;
         sqlx::query(
             "INSERT INTO settings (key, value, updated_by) VALUES ($1, $2, $3)

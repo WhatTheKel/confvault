@@ -287,7 +287,11 @@ impl ChannelInput {
         if self.events.is_empty() {
             return Err("choose at least one event".into());
         }
-        if let Some(e) = self.events.iter().find(|e| !EVENT_KINDS.contains(&e.as_str())) {
+        if let Some(e) = self
+            .events
+            .iter()
+            .find(|e| !EVENT_KINDS.contains(&e.as_str()))
+        {
             return Err(format!("unknown event {e:?}"));
         }
         self.groups = self
@@ -301,10 +305,18 @@ impl ChannelInput {
         if !(1..=1000).contains(&self.failures_before_alert) {
             return Err("failures_before_alert must be between 1 and 1000".into());
         }
-        let blank = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+        let blank = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string)
+        };
         match self.kind {
             ChannelKind::Email => {
-                let e = self.email.as_mut().ok_or("an email channel needs email settings")?;
+                let e = self
+                    .email
+                    .as_mut()
+                    .ok_or("an email channel needs email settings")?;
                 e.smtp_host = e.smtp_host.trim().to_string();
                 if e.smtp_host.is_empty() || e.smtp_host.contains(['/', ' ', '@']) {
                     return Err("smtp_host must be a host name or address".into());
@@ -317,7 +329,11 @@ impl ChannelInput {
                     return Err(format!("{:?} is not an email address", e.from));
                 }
                 e.from = e.from.trim().to_string();
-                e.to = e.to.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+                e.to =
+                    e.to.iter()
+                        .map(|t| t.trim().to_string())
+                        .filter(|t| !t.is_empty())
+                        .collect();
                 if e.to.is_empty() || e.to.len() > 50 {
                     return Err("add 1 to 50 recipients".into());
                 }
@@ -388,7 +404,8 @@ impl Store {
             None => Ok(ChannelSecret::default()),
             Some(d) => {
                 let json = self.crypto()?.decrypt(d)?;
-                serde_json::from_str(&json).map_err(|e| StoreError::Corrupt(format!("channel secret: {e}")))
+                serde_json::from_str(&json)
+                    .map_err(|e| StoreError::Corrupt(format!("channel secret: {e}")))
             }
         }
     }
@@ -441,17 +458,32 @@ impl Store {
     }
 
     /// A new channel sends only events from now on.
-    pub async fn create_channel(&self, mut input: ChannelInput, by: Option<&str>) -> Result<Channel> {
+    pub async fn create_channel(
+        &self,
+        mut input: ChannelInput,
+        by: Option<&str>,
+    ) -> Result<Channel> {
         input.validate(None).map_err(StoreError::Conflict)?;
         let secret = Self::merged_secret(&input, ChannelSecret::default());
         self.save_channel(None, input, secret, by).await
     }
 
-    pub async fn update_channel(&self, id: i64, mut input: ChannelInput, by: Option<&str>) -> Result<Channel> {
+    pub async fn update_channel(
+        &self,
+        id: i64,
+        mut input: ChannelInput,
+        by: Option<&str>,
+    ) -> Result<Channel> {
         let (old, old_secret) = self.channel_with_secret(id).await?;
         // A channel changing kind starts without the old kind's secrets.
-        let old_secret = if old.kind == input.kind { old_secret } else { ChannelSecret::default() };
-        input.validate(Some(&old_secret)).map_err(StoreError::Conflict)?;
+        let old_secret = if old.kind == input.kind {
+            old_secret
+        } else {
+            ChannelSecret::default()
+        };
+        input
+            .validate(Some(&old_secret))
+            .map_err(StoreError::Conflict)?;
         let secret = Self::merged_secret(&input, old_secret);
         self.save_channel(Some(id), input, secret, by).await
     }
@@ -525,7 +557,10 @@ impl Store {
                 )));
             }
             Err(sqlx::Error::RowNotFound) => {
-                return Err(StoreError::NotFound(format!("notification channel {}", id.unwrap_or(0))));
+                return Err(StoreError::NotFound(format!(
+                    "notification channel {}",
+                    id.unwrap_or(0)
+                )));
             }
             Err(e) => return Err(e.into()),
         };
@@ -648,12 +683,14 @@ impl Store {
         .bind(skip_to)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("INSERT INTO notification_deliveries (channel_id, events, error) VALUES ($1, $2, $3)")
-            .bind(id)
-            .bind(events)
-            .bind(&error)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO notification_deliveries (channel_id, events, error) VALUES ($1, $2, $3)",
+        )
+        .bind(id)
+        .bind(events)
+        .bind(&error)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -709,7 +746,10 @@ mod tests {
         let mut i = input(ChannelKind::Teams);
         i.url = None;
         assert!(i.validate(None).is_err(), "URL required");
-        let kept = ChannelSecret { url: Some("https://x.example/a".into()), ..Default::default() };
+        let kept = ChannelSecret {
+            url: Some("https://x.example/a".into()),
+            ..Default::default()
+        };
         i.validate(Some(&kept)).unwrap();
         let mut i = input(ChannelKind::Slack);
         i.events = vec!["nope".into()];
@@ -736,6 +776,9 @@ mod tests {
             url_hint("https://hooks.slack.com/services/T0/B0/secret").as_deref(),
             Some("https://hooks.slack.com/…")
         );
-        assert_eq!(url_hint("https://u:p@h.example/x?y").as_deref(), Some("https://h.example/…"));
+        assert_eq!(
+            url_hint("https://u:p@h.example/x?y").as_deref(),
+            Some("https://h.example/…")
+        );
     }
 }

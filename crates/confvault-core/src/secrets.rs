@@ -25,21 +25,88 @@ static KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Tokens between a keyword and its value: an encryption type or format.
 const TYPE_WORDS: &[&str] = &[
-    "encrypted", "cipher", "irreversible-cipher", "enc", "ciphertext", "plaintext", "simple",
-    "clear", "hidden", "hash", "sha1", "sha256", "sha512", "md5", "ascii", "hex",
+    "encrypted",
+    "cipher",
+    "irreversible-cipher",
+    "enc",
+    "ciphertext",
+    "plaintext",
+    "simple",
+    "clear",
+    "hidden",
+    "hash",
+    "sha1",
+    "sha256",
+    "sha512",
+    "md5",
+    "ascii",
+    "hex",
 ];
 
 /// Tokens after a keyword that are not a value: settings about passwords
 /// ("password aging 90", "no password strength-check") and plain words of
 /// banner text ("your password is personal").
 const NOT_A_VALUE: &[&str] = &[
-    "{", "}", "[", "]", "=", "encryption", "required", "prompt", "policy", "min-length",
-    "minimum-length", "max-length", "maximum-length", "length", "none", "disable", "disabled",
-    "enable", "enabled", "aaa", "recovery", "change", "expire", "expiry", "expiration",
-    "history", "lifetime", "aging", "strength", "strength-check", "complexity",
-    "configuration-control", "manager", "operator", "user-name", "level", "privilege", "all",
-    "retry", "retries", "lockout", "reuse", "attempts", "minimum", "maximum", "is", "are",
-    "was", "will", "must", "may", "and", "or", "the", "a", "an", "to", "for", "of", "with",
+    "{",
+    "}",
+    "[",
+    "]",
+    "=",
+    "encryption",
+    "required",
+    "prompt",
+    "policy",
+    "min-length",
+    "minimum-length",
+    "max-length",
+    "maximum-length",
+    "length",
+    "none",
+    "disable",
+    "disabled",
+    "enable",
+    "enabled",
+    "aaa",
+    "recovery",
+    "change",
+    "expire",
+    "expiry",
+    "expiration",
+    "history",
+    "lifetime",
+    "aging",
+    "strength",
+    "strength-check",
+    "complexity",
+    "configuration-control",
+    "manager",
+    "operator",
+    "user-name",
+    "level",
+    "privilege",
+    "all",
+    "retry",
+    "retries",
+    "lockout",
+    "reuse",
+    "attempts",
+    "minimum",
+    "maximum",
+    "is",
+    "are",
+    "was",
+    "will",
+    "must",
+    "may",
+    "and",
+    "or",
+    "the",
+    "a",
+    "an",
+    "to",
+    "for",
+    "of",
+    "with",
 ];
 
 /// Hide the value after secret-like keywords, on lines the driver did not
@@ -52,9 +119,7 @@ pub fn safety_net(text: &str) -> String {
             None => (line, ""),
         };
         // "no password strength-check": a negated command holds no secret.
-        if body.contains(REMOVED)
-            || is_section_header(body)
-            || body.trim_start().starts_with("no ")
+        if body.contains(REMOVED) || is_section_header(body) || body.trim_start().starts_with("no ")
         {
             out.push_str(line);
             continue;
@@ -153,7 +218,11 @@ fn secret_values(line: &str) -> Vec<(usize, usize)> {
             && !value.starts_with('-')
         {
             // Keep a trailing ";" (brace-style configs).
-            let ve = if value.len() > 1 && value.ends_with(';') { ve - 1 } else { ve };
+            let ve = if value.len() > 1 && value.ends_with(';') {
+                ve - 1
+            } else {
+                ve
+            };
             found.push((vs, ve));
         }
         i = j + 1;
@@ -188,13 +257,19 @@ pub struct SecretWarning {
 
 static DETECTORS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     [
-        (r"\$(?:1|2[aby]?|5|6|8|9|sha512|sha256|pbkdf2)\$[./0-9A-Za-z$]{4,}", "password hash"),
+        (
+            r"\$(?:1|2[aby]?|5|6|8|9|sha512|sha256|pbkdf2)\$[./0-9A-Za-z$]{4,}",
+            "password hash",
+        ),
         (r"(?:^|\s)7 [0-9A-F]{8,}(?:\s|$)", "Cisco type 7 password"),
         (r"-----BEGIN [A-Z ]*PRIVATE KEY-----", "private key"),
         (r"\bENC [A-Za-z0-9+/=]{16,}", "FortiOS encrypted secret"),
         (r"%\^%#|%\$%\$|%@%@", "Huawei encrypted secret"),
         (r"\s-AQ==\S+", "PAN-OS encrypted secret"),
-        (r"(?i)^\s*snmp-server community \S+|\bcommunity \S+ (?:RO|RW)\b", "SNMP community"),
+        (
+            r"(?i)^\s*snmp-server community \S+|\bcommunity \S+ (?:RO|RW)\b",
+            "SNMP community",
+        ),
     ]
     .into_iter()
     .map(|(p, k)| (Regex::new(p).unwrap(), k))
@@ -212,7 +287,10 @@ pub fn find_unmasked(text: &str) -> Vec<SecretWarning> {
         let kind = if !secret_values(line).is_empty() {
             Some("value after a password keyword")
         } else {
-            DETECTORS.iter().find(|(re, _)| re.is_match(line)).map(|(_, k)| *k)
+            DETECTORS
+                .iter()
+                .find(|(re, _)| re.is_match(line))
+                .map(|(_, k)| *k)
         };
         if let Some(kind) = kind {
             v.push(SecretWarning {
@@ -242,15 +320,42 @@ mod tests {
     #[test]
     fn safety_net_hides_values_after_keywords() {
         let cases = [
-            ("ip ftp password 7 0822455D0A16", "ip ftp password 7 <removed>"),
-            ("  set admin-password \"My Pw\"", "  set admin-password <removed>"),
-            ("    encrypted-password $6$abc;", "    encrypted-password <removed>;"),
-            ("radius-server host 1.1.1.1 secret Sec1 auth-port 1812", "radius-server host 1.1.1.1 secret <removed> auth-port 1812"),
-            ("/ppp secret add name=u password=P1", "/ppp secret add name=u password=<removed>"),
-            (" key-string password 13061E", " key-string password <removed>"),
-            ("ntp authentication-key 1 md5 K1 7", "ntp authentication-key 1 md5 <removed> 7"),
-            (" pre-shared-key cipher %^%#abc%^%#", " pre-shared-key cipher <removed>"),
-            ("username a secret sha512 $6$xyz", "username a secret sha512 <removed>"),
+            (
+                "ip ftp password 7 0822455D0A16",
+                "ip ftp password 7 <removed>",
+            ),
+            (
+                "  set admin-password \"My Pw\"",
+                "  set admin-password <removed>",
+            ),
+            (
+                "    encrypted-password $6$abc;",
+                "    encrypted-password <removed>;",
+            ),
+            (
+                "radius-server host 1.1.1.1 secret Sec1 auth-port 1812",
+                "radius-server host 1.1.1.1 secret <removed> auth-port 1812",
+            ),
+            (
+                "/ppp secret add name=u password=P1",
+                "/ppp secret add name=u password=<removed>",
+            ),
+            (
+                " key-string password 13061E",
+                " key-string password <removed>",
+            ),
+            (
+                "ntp authentication-key 1 md5 K1 7",
+                "ntp authentication-key 1 md5 <removed> 7",
+            ),
+            (
+                " pre-shared-key cipher %^%#abc%^%#",
+                " pre-shared-key cipher <removed>",
+            ),
+            (
+                "username a secret sha512 $6$xyz",
+                "username a secret sha512 <removed>",
+            ),
         ];
         for (input, want) in cases {
             assert_eq!(safety_net(input), want, "{input}");

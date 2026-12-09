@@ -348,7 +348,8 @@ const BUILTIN: &[(&str, &str)] = &[
     (
         "cisco_iosxr.yaml",
         include_str!("../drivers/cisco_iosxr.yaml"),
-    ),    (
+    ),
+    (
         "paloalto_panos.yaml",
         include_str!("../drivers/paloalto_panos.yaml"),
     ),
@@ -372,10 +373,7 @@ const BUILTIN: &[(&str, &str)] = &[
         "huawei_vrp.yaml",
         include_str!("../drivers/huawei_vrp.yaml"),
     ),
-    (
-        "f5_tmos.yaml",
-        include_str!("../drivers/f5_tmos.yaml"),
-    ),
+    ("f5_tmos.yaml", include_str!("../drivers/f5_tmos.yaml")),
     (
         "cisco_aireos.yaml",
         include_str!("../drivers/cisco_aireos.yaml"),
@@ -578,66 +576,272 @@ mod tests {
         let drivers = Drivers::builtin().unwrap();
         let cases: &[(&str, &str, &str)] = &[
             // Cisco IOS: seen unmasked on a real device.
-            ("cisco_ios", " server-private 10.0.0.9 key 7 0822455D0A16", " server-private 10.0.0.9 key 7 <removed>"),
-            ("cisco_ios", " ppp pap sent-username u@isp password 7 0822455D0A16", " ppp pap sent-username u@isp password 7 <removed>"),
-            ("cisco_ios", "ip ftp password 7 0822455D0A16", "ip ftp password 7 <removed>"),
-            ("cisco_ios", " ppp chap password 0 Plain1", " ppp chap password 0 <removed>"),
-            ("cisco_ios", "crypto isakmp key 6 Psk1 address 10.0.0.2", "crypto isakmp key <removed> address 10.0.0.2"),
-            ("cisco_ios", " pre-shared-key address 10.0.0.2 key Psk2", " pre-shared-key address 10.0.0.2 key <removed>"),
-            ("cisco_ios", " ip ospf message-digest-key 1 md5 7 Ospf1", " ip ospf message-digest-key 1 md5 7 <removed>"),
-            ("cisco_ios", " ip ospf authentication-key 7 Ospf2", " ip ospf authentication-key 7 <removed>"),
-            ("cisco_ios", " standby 1 authentication md5 key-string 7 Hsrp1", " standby 1 authentication md5 key-string 7 <removed>"),
-            ("cisco_ios", "snmp-server user u1 G1 v3 auth sha AuthPw priv aes 128 PrivPw", "snmp-server user u1 G1 v3 auth sha <removed> priv aes 128 <removed>"),
-            ("cisco_ios", "ntp authentication-key 1 md5 NtpKey 7", "ntp authentication-key 1 md5 <removed> 7"),
-            ("cisco_ios", " wpa-psk ascii 0 WifiPw", " wpa-psk ascii 0 <removed>"),
+            (
+                "cisco_ios",
+                " server-private 10.0.0.9 key 7 0822455D0A16",
+                " server-private 10.0.0.9 key 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                " ppp pap sent-username u@isp password 7 0822455D0A16",
+                " ppp pap sent-username u@isp password 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                "ip ftp password 7 0822455D0A16",
+                "ip ftp password 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                " ppp chap password 0 Plain1",
+                " ppp chap password 0 <removed>",
+            ),
+            (
+                "cisco_ios",
+                "crypto isakmp key 6 Psk1 address 10.0.0.2",
+                "crypto isakmp key <removed> address 10.0.0.2",
+            ),
+            (
+                "cisco_ios",
+                " pre-shared-key address 10.0.0.2 key Psk2",
+                " pre-shared-key address 10.0.0.2 key <removed>",
+            ),
+            (
+                "cisco_ios",
+                " ip ospf message-digest-key 1 md5 7 Ospf1",
+                " ip ospf message-digest-key 1 md5 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                " ip ospf authentication-key 7 Ospf2",
+                " ip ospf authentication-key 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                " standby 1 authentication md5 key-string 7 Hsrp1",
+                " standby 1 authentication md5 key-string 7 <removed>",
+            ),
+            (
+                "cisco_ios",
+                "snmp-server user u1 G1 v3 auth sha AuthPw priv aes 128 PrivPw",
+                "snmp-server user u1 G1 v3 auth sha <removed> priv aes 128 <removed>",
+            ),
+            (
+                "cisco_ios",
+                "ntp authentication-key 1 md5 NtpKey 7",
+                "ntp authentication-key 1 md5 <removed> 7",
+            ),
+            (
+                "cisco_ios",
+                " wpa-psk ascii 0 WifiPw",
+                " wpa-psk ascii 0 <removed>",
+            ),
             // Must stay as they are.
-            ("cisco_ios", "service password-encryption", "service password-encryption"),
+            (
+                "cisco_ios",
+                "service password-encryption",
+                "service password-encryption",
+            ),
             ("cisco_ios", "key chain OSPF", "key chain OSPF"),
             ("cisco_ios", " key 1", " key 1"),
-            ("cisco_ios", "aaa authentication login default group TAC local", "aaa authentication login default group TAC local"),
-            ("cisco_ios", "security passwords min-length 8", "security passwords min-length 8"),
-            ("paloalto_panos", "        phash $5$abc$def;", "        phash <removed>;"),
-            ("paloalto_panos", "    key -AQ==Zm9vYmFy;", "    key <removed>;"),
+            (
+                "cisco_ios",
+                "aaa authentication login default group TAC local",
+                "aaa authentication login default group TAC local",
+            ),
+            (
+                "cisco_ios",
+                "security passwords min-length 8",
+                "security passwords min-length 8",
+            ),
+            (
+                "paloalto_panos",
+                "        phash $5$abc$def;",
+                "        phash <removed>;",
+            ),
+            (
+                "paloalto_panos",
+                "    key -AQ==Zm9vYmFy;",
+                "    key <removed>;",
+            ),
             ("paloalto_panos", "  pre-shared-key {", "  pre-shared-key {"),
-            ("paloalto_panos", "set mgt-config users admin phash $5$abc", "set mgt-config users admin phash <removed>"),
-            ("paloalto_panos", "    community-string public;", "    community-string <removed>;"),
-            ("aruba_aoscx", "user admin group administrators password ciphertext AQBapX9", "user admin group administrators password ciphertext <removed>"),
-            ("aruba_aoscx", "radius-server host 10.0.0.9 key ciphertext AQBa vrf mgmt", "radius-server host 10.0.0.9 key ciphertext <removed> vrf mgmt"),
-            ("aruba_aoscx", "snmp-server community s3cret", "snmp-server community <removed>"),
-            ("aruba_aoss", "tacacs-server host 10.0.0.9 key \"Tac Key\"", "tacacs-server host 10.0.0.9 key <removed>"),
-            ("aruba_aoss", "snmpv3 user \"u1\" auth sha \"AuthPw\" priv aes \"PrivPw\"", "snmpv3 user \"u1\" auth sha <removed> priv aes <removed>"),
-            ("mikrotik_routeros", "/user add name=bk password=Secret1 group=read", "/user add name=bk password=<removed> group=read"),
-            ("mikrotik_routeros", "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=\"Wifi Pw\"", "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=<removed>"),
-            ("mikrotik_routeros", "/ip address add address=10.0.0.1/24 interface=ether1", "/ip address add address=10.0.0.1/24 interface=ether1"),
-            ("huawei_vrp", " local-user admin password irreversible-cipher $1c$abc$", " local-user admin password irreversible-cipher <removed>"),
-            ("huawei_vrp", "snmp-agent community read cipher %^%#abc%^%#", "snmp-agent community read cipher <removed>"),
-            ("huawei_vrp", " peer 10.0.0.2 password cipher %^%#xyz%^%#", " peer 10.0.0.2 password cipher <removed>"),
-            ("huawei_vrp", "ssh server cipher aes256_ctr aes128_ctr", "ssh server cipher aes256_ctr aes128_ctr"),
-            ("f5_tmos", "    encrypted-password $6$salt$hash", "    encrypted-password <removed>"),
+            (
+                "paloalto_panos",
+                "set mgt-config users admin phash $5$abc",
+                "set mgt-config users admin phash <removed>",
+            ),
+            (
+                "paloalto_panos",
+                "    community-string public;",
+                "    community-string <removed>;",
+            ),
+            (
+                "aruba_aoscx",
+                "user admin group administrators password ciphertext AQBapX9",
+                "user admin group administrators password ciphertext <removed>",
+            ),
+            (
+                "aruba_aoscx",
+                "radius-server host 10.0.0.9 key ciphertext AQBa vrf mgmt",
+                "radius-server host 10.0.0.9 key ciphertext <removed> vrf mgmt",
+            ),
+            (
+                "aruba_aoscx",
+                "snmp-server community s3cret",
+                "snmp-server community <removed>",
+            ),
+            (
+                "aruba_aoss",
+                "tacacs-server host 10.0.0.9 key \"Tac Key\"",
+                "tacacs-server host 10.0.0.9 key <removed>",
+            ),
+            (
+                "aruba_aoss",
+                "snmpv3 user \"u1\" auth sha \"AuthPw\" priv aes \"PrivPw\"",
+                "snmpv3 user \"u1\" auth sha <removed> priv aes <removed>",
+            ),
+            (
+                "mikrotik_routeros",
+                "/user add name=bk password=Secret1 group=read",
+                "/user add name=bk password=<removed> group=read",
+            ),
+            (
+                "mikrotik_routeros",
+                "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=\"Wifi Pw\"",
+                "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=<removed>",
+            ),
+            (
+                "mikrotik_routeros",
+                "/ip address add address=10.0.0.1/24 interface=ether1",
+                "/ip address add address=10.0.0.1/24 interface=ether1",
+            ),
+            (
+                "huawei_vrp",
+                " local-user admin password irreversible-cipher $1c$abc$",
+                " local-user admin password irreversible-cipher <removed>",
+            ),
+            (
+                "huawei_vrp",
+                "snmp-agent community read cipher %^%#abc%^%#",
+                "snmp-agent community read cipher <removed>",
+            ),
+            (
+                "huawei_vrp",
+                " peer 10.0.0.2 password cipher %^%#xyz%^%#",
+                " peer 10.0.0.2 password cipher <removed>",
+            ),
+            (
+                "huawei_vrp",
+                "ssh server cipher aes256_ctr aes128_ctr",
+                "ssh server cipher aes256_ctr aes128_ctr",
+            ),
+            (
+                "f5_tmos",
+                "    encrypted-password $6$salt$hash",
+                "    encrypted-password <removed>",
+            ),
             ("f5_tmos", "    secret $M$abc==", "    secret <removed>"),
-            ("f5_tmos", "    key /Common/default.key", "    key /Common/default.key"),
-            ("f5_tmos", "        preshared-key-encrypted $M$abc==", "        preshared-key-encrypted <removed>"),
-            ("f5_tmos", "    admin-encrypted-password \"$M$x\"", "    admin-encrypted-password <removed>"),
+            (
+                "f5_tmos",
+                "    key /Common/default.key",
+                "    key /Common/default.key",
+            ),
+            (
+                "f5_tmos",
+                "        preshared-key-encrypted $M$abc==",
+                "        preshared-key-encrypted <removed>",
+            ),
+            (
+                "f5_tmos",
+                "    admin-encrypted-password \"$M$x\"",
+                "    admin-encrypted-password <removed>",
+            ),
             ("f5_tmos", "    password-policy {", "    password-policy {"),
-            ("f5_tmos", "    community-name public", "    community-name <removed>"),
-            ("cisco_aireos", "config radius auth add 1 10.0.0.9 1812 ascii RadKey", "config radius auth add 1 10.0.0.9 1812 ascii <removed>"),
-            ("cisco_aireos", "config snmp community create private", "config snmp community create <removed>"),
-            ("cisco_aireos", "config wlan security wpa akm psk set-key ascii WifiPw 3", "config wlan security wpa akm psk set-key ascii <removed> 3"),
-            ("siemens_ruggedcom_ros", "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\nLocal, guest, Gst1, operator, Op1, admin, Adm1\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n", "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\n<removed>\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n"),
-            ("siemens_ruggedcom_ros", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\nPrimary, 10.0.0.9, 1812, RadK, RadK\nBackup, 10.0.0.10, 1812, RadK, RadK\n#\n# SNMP Users\n", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\n<removed>\n#\n# SNMP Users\n"),
-            ("siemens_ruggedcom_rox", "  auth-key AuthPw1", "  auth-key <removed>"),
-            ("siemens_ruggedcom_rox", "   password $1$abcd$efgh", "   password <removed>"),
-            ("siemens_ruggedcom_rox", "snmp community public", "snmp community <removed>"),
-            ("opengear", "users[0].hashed_password=\"$6$abc$def\"", "users[0].hashed_password=\"<removed>\""),
-            ("opengear", "snmpd.community=\"private\"", "snmpd.community=\"<removed>\""),
-            ("opengear", "auth.radiusPassword=\"RadPw\"", "auth.radiusPassword=\"<removed>\""),
-            ("opengear", "config.users.user1.password $1$abc$def", "config.users.user1.password <removed>"),
-            ("opengear", "config.system.snmp.community private", "config.system.snmp.community <removed>"),
-            ("opengear", "a\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\nabc\n-----END RSA PRIVATE KEY-----\nb", "a\n<removed>\nb"),
-            ("fortinet_fortios_vdom", "        set psksecret ENC abc123", "        set psksecret ENC <removed>"),
+            (
+                "f5_tmos",
+                "    community-name public",
+                "    community-name <removed>",
+            ),
+            (
+                "cisco_aireos",
+                "config radius auth add 1 10.0.0.9 1812 ascii RadKey",
+                "config radius auth add 1 10.0.0.9 1812 ascii <removed>",
+            ),
+            (
+                "cisco_aireos",
+                "config snmp community create private",
+                "config snmp community create <removed>",
+            ),
+            (
+                "cisco_aireos",
+                "config wlan security wpa akm psk set-key ascii WifiPw 3",
+                "config wlan security wpa akm psk set-key ascii <removed> 3",
+            ),
+            (
+                "siemens_ruggedcom_ros",
+                "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\nLocal, guest, Gst1, operator, Op1, admin, Adm1\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n",
+                "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\n<removed>\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n",
+            ),
+            (
+                "siemens_ruggedcom_ros",
+                "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\nPrimary, 10.0.0.9, 1812, RadK, RadK\nBackup, 10.0.0.10, 1812, RadK, RadK\n#\n# SNMP Users\n",
+                "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\n<removed>\n#\n# SNMP Users\n",
+            ),
+            (
+                "siemens_ruggedcom_rox",
+                "  auth-key AuthPw1",
+                "  auth-key <removed>",
+            ),
+            (
+                "siemens_ruggedcom_rox",
+                "   password $1$abcd$efgh",
+                "   password <removed>",
+            ),
+            (
+                "siemens_ruggedcom_rox",
+                "snmp community public",
+                "snmp community <removed>",
+            ),
+            (
+                "opengear",
+                "users[0].hashed_password=\"$6$abc$def\"",
+                "users[0].hashed_password=\"<removed>\"",
+            ),
+            (
+                "opengear",
+                "snmpd.community=\"private\"",
+                "snmpd.community=\"<removed>\"",
+            ),
+            (
+                "opengear",
+                "auth.radiusPassword=\"RadPw\"",
+                "auth.radiusPassword=\"<removed>\"",
+            ),
+            (
+                "opengear",
+                "config.users.user1.password $1$abc$def",
+                "config.users.user1.password <removed>",
+            ),
+            (
+                "opengear",
+                "config.system.snmp.community private",
+                "config.system.snmp.community <removed>",
+            ),
+            (
+                "opengear",
+                "a\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\nabc\n-----END RSA PRIVATE KEY-----\nb",
+                "a\n<removed>\nb",
+            ),
+            (
+                "fortinet_fortios_vdom",
+                "        set psksecret ENC abc123",
+                "        set psksecret ENC <removed>",
+            ),
         ];
         for (name, input, want) in cases {
-            let d = drivers.get(name).unwrap_or_else(|| panic!("no driver {name}"));
+            let d = drivers
+                .get(name)
+                .unwrap_or_else(|| panic!("no driver {name}"));
             // The full path a backup takes: driver rules, then the safety net.
             let got = crate::secrets::mask(Some(&d), input);
             assert_eq!(&got, want, "{name}");
@@ -673,8 +877,15 @@ Current HA mode: a-p, master\n";
         let drivers = Drivers::builtin().unwrap();
         for name in ["fortinet_fortios", "fortinet_fortios_vdom"] {
             let d = drivers.get(name).unwrap();
-            let c = d.commands.iter().find(|c| c.cmd == "get system status").unwrap();
-            let got = c.cleanup.iter().fold(status.to_string(), |t, r| r.apply(&t));
+            let c = d
+                .commands
+                .iter()
+                .find(|c| c.cmd == "get system status")
+                .unwrap();
+            let got = c
+                .cleanup
+                .iter()
+                .fold(status.to_string(), |t, r| r.apply(&t));
             assert_eq!(got, want, "{name}");
         }
     }

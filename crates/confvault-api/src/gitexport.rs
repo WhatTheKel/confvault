@@ -302,7 +302,10 @@ impl Git {
         // at a time holds the export lock, so any found are stale.
         if let Ok(entries) = std::fs::read_dir(dir) {
             for e in entries.flatten() {
-                if e.file_name().to_string_lossy().starts_with(".confvault-run-") {
+                if e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".confvault-run-")
+                {
                     let _ = std::fs::remove_dir_all(e.path());
                 }
             }
@@ -310,7 +313,10 @@ impl Git {
         let tmp = TempDir::new_in(dir)
             .with_context(|| format!("cannot write to {} (it must be writable by the Confvault user, uid 65532 in the container image)", dir.display()))?;
         let mut env = vec![
-            ("PATH".into(), std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into())),
+            (
+                "PATH".into(),
+                std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into()),
+            ),
             ("HOME".into(), tmp.0.display().to_string()),
             ("LANG".into(), "C".into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
@@ -341,7 +347,10 @@ impl Git {
                         "an SSH remote needs a deploy key: create one in Git export settings",
                     )?;
                     write_private(&key, private.as_bytes())?;
-                    write_private(&known, secrets.known_hosts.as_deref().unwrap_or("").as_bytes())?;
+                    write_private(
+                        &known,
+                        secrets.known_hosts.as_deref().unwrap_or("").as_bytes(),
+                    )?;
                     env.push((
                         "GIT_SSH_COMMAND".into(),
                         format!(
@@ -438,14 +447,20 @@ impl Git {
             );
         }
         // Finish `git gc --auto` before returning, not in the background.
-        self.run(&["config", "gc.autoDetach", "false"], None).await?;
+        self.run(&["config", "gc.autoDetach", "false"], None)
+            .await?;
         tracing::info!(dir = %self.dir.display(), "created the git export repository");
         Ok(())
     }
 
     async fn rev(&self, r: &str) -> Result<Option<String>> {
         let mut c = self.cmd();
-        c.args(["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]);
+        c.args([
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{r}^{{commit}}"),
+        ]);
         let out = c.output().await.map_err(not_installed)?;
         Ok(out
             .status
@@ -474,9 +489,15 @@ impl Git {
     /// The remote branch's tip, or `None` when it does not exist yet.
     async fn fetch(&self, url: &str, branch: &str, into: &str) -> Result<Option<String>> {
         let mut c = self.cmd();
-        c.args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--"])
-            .arg(url)
-            .arg(format!("+refs/heads/{branch}:{into}"));
+        c.args([
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--",
+        ])
+        .arg(url)
+        .arg(format!("+refs/heads/{branch}:{into}"));
         let out = tokio::time::timeout(NETWORK_TIMEOUT, c.output())
             .await
             .map_err(|_| anyhow!("fetching from the remote timed out"))?
@@ -527,7 +548,11 @@ impl Git {
                 None,
             )
             .await?;
-        Ok(out.trim().split(',').filter_map(|v| v.trim().parse().ok()).max())
+        Ok(out
+            .trim()
+            .split(',')
+            .filter_map(|v| v.trim().parse().ok())
+            .max())
     }
 
     /// Exported device files by file name (`hostname`): their path.
@@ -641,8 +666,7 @@ impl FastImport {
         };
         let message = format!(
             "{summary}\n\nConfvault-Device: {host}\nConfvault-Seq: {}\n{TRAILER}: {}\n",
-            v.seq,
-            v.id
+            v.seq, v.id
         );
         self.header(cfg, v.created_at, &message).await?;
         let mut body = String::new();
@@ -666,7 +690,10 @@ impl FastImport {
     ) -> Result<()> {
         let mut summary = Vec::new();
         if !deletes.is_empty() {
-            summary.push(format!("remove {} retired or deleted device(s)", deletes.len()));
+            summary.push(format!(
+                "remove {} retired or deleted device(s)",
+                deletes.len()
+            ));
         }
         if !moves.is_empty() {
             summary.push(format!("move {} device(s) to a new group", moves.len()));
@@ -749,7 +776,11 @@ fn explain(err: &str) -> String {
     let lines: Vec<&str> = err
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("Please make sure") && !l.starts_with("and the repository exists"))
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with("Please make sure")
+                && !l.starts_with("and the repository exists")
+        })
         .collect();
     let tail = lines[lines.len().saturating_sub(3)..].join(" ");
     format!("{tail}{hint}")

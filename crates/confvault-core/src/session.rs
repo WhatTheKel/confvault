@@ -413,8 +413,7 @@ mod tests {
             }
             if let Some(p) = self.modes.get(line.as_str()) {
                 self.prompt = (*p).into();
-                self.out
-                    .push_back(format!("{line}\r\n{p}").into_bytes());
+                self.out.push_back(format!("{line}\r\n{p}").into_bytes());
                 return Ok(());
             }
             if data == b" " {
@@ -609,7 +608,13 @@ mod tests {
         ] {
             assert!(!snap.contains(gone), "{gone:?} left in: {snap}");
         }
-        for secret in ["$6$salt", "0822455D0A16", "PubComm", "13061E010803", "1511021F0725"] {
+        for secret in [
+            "$6$salt",
+            "0822455D0A16",
+            "PubComm",
+            "13061E010803",
+            "1511021F0725",
+        ] {
             assert!(!snap.contains(secret), "{secret:?} leaked: {snap}");
         }
         assert!(snap.contains(" secret 10 <removed>"), "{snap}");
@@ -617,7 +622,10 @@ mod tests {
         assert!(snap.contains("\n key 1\n"), "key-chain id kept: {snap}");
         assert!(snap.contains("  key-string password <removed>"), "{snap}");
         assert!(snap.contains("  password encrypted <removed>"), "{snap}");
-        assert!(snap.contains("snmp-server community <removed> RO"), "{snap}");
+        assert!(
+            snap.contains("snmp-server community <removed> RO"),
+            "{snap}"
+        );
     }
 
     #[tokio::test]
@@ -644,10 +652,20 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(snap.contains("Virtual domain configuration: multiple"), "{snap}");
+        assert!(
+            snap.contains("Virtual domain configuration: multiple"),
+            "{snap}"
+        );
         assert!(snap.contains("config vdom\nedit root"), "{snap}");
         assert!(snap.contains("set password ENC <removed>"), "{snap}");
-        for gone in ["==== config global", "==== end", "System time", "Uptime", "conf_file_ver", "SH2abcdef"] {
+        for gone in [
+            "==== config global",
+            "==== end",
+            "System time",
+            "Uptime",
+            "conf_file_ver",
+            "SH2abcdef",
+        ] {
             assert!(!snap.contains(gone), "{gone:?} left in: {snap}");
         }
     }
@@ -677,8 +695,14 @@ mod tests {
 
         assert!(snap.contains("Image stamp"), "{snap}");
         assert!(snap.contains("hostname \"HP 2530-24G\""), "{snap}");
-        assert!(snap.contains("password manager user-name admin sha1 <removed>"), "{snap}");
-        assert!(snap.contains("snmp-server community <removed> unrestricted"), "{snap}");
+        assert!(
+            snap.contains("password manager user-name admin sha1 <removed>"),
+            "{snap}"
+        );
+        assert!(
+            snap.contains("snmp-server community <removed> unrestricted"),
+            "{snap}"
+        );
         assert!(!snap.contains("Running configuration:"), "{snap}");
         assert!(!snap.contains("MORE"), "{snap}");
     }
@@ -703,7 +727,10 @@ mod tests {
         };
         let snap = backup(&mut dev, &ros, &creds(), &opts).await.unwrap();
         assert!(!snap.contains("Adm1n"), "{snap}");
-        assert!(snap.contains("Auth Type, Admin Username, Admin Password\n<removed>"), "{snap}");
+        assert!(
+            snap.contains("Auth Type, Admin Username, Admin Password\n<removed>"),
+            "{snap}"
+        );
         assert!(snap.contains("\"sw1\", \"Sub A\""), "{snap}");
         assert!(!snap.contains("Main Menu"), "{snap}");
     }

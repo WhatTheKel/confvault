@@ -89,9 +89,11 @@ impl Store {
         self.put_setting(POLICY_KEY, p, by).await?;
         if !p.mask {
             // Warnings mean nothing once secrets are kept on purpose.
-            sqlx::query("UPDATE devices SET secret_warnings = NULL WHERE secret_warnings IS NOT NULL")
-                .execute(&self.pool)
-                .await?;
+            sqlx::query(
+                "UPDATE devices SET secret_warnings = NULL WHERE secret_warnings IS NOT NULL",
+            )
+            .execute(&self.pool)
+            .await?;
         }
         Ok(())
     }
@@ -115,7 +117,10 @@ impl Store {
             .await?;
             if !held {
                 r.running = false;
-                r.error = Some("interrupted: the server stopped before the clean-up finished; run it again".into());
+                r.error = Some(
+                    "interrupted: the server stopped before the clean-up finished; run it again"
+                        .into(),
+                );
             }
         }
         Ok(Some(r))
@@ -276,8 +281,14 @@ mod tests {
     #[test]
     fn summary_names_kinds_and_lines_only() {
         let w = [
-            SecretWarning { line: 12, kind: "SNMP community".into() },
-            SecretWarning { line: 40, kind: "Cisco type 7 password".into() },
+            SecretWarning {
+                line: 12,
+                kind: "SNMP community".into(),
+            },
+            SecretWarning {
+                line: 40,
+                kind: "Cisco type 7 password".into(),
+            },
         ];
         assert_eq!(
             warning_summary(&w),
@@ -288,20 +299,46 @@ mod tests {
     #[tokio::test]
     async fn scrub_rewrites_history_and_frees_old_contents() {
         let Some(s) = store().await else { return };
-        s.upsert_credential("default", "admin", "pw", None).await.unwrap();
-        s.insert_device(&crate::testing::device("r1")).await.unwrap();
-        for snapshot in ["hostname r1\npassword 7 AAA\n", "hostname r1\npassword 7 BBB\n"] {
-            let job = s.claim_due("w", 1, Duration::from_secs(60)).await.unwrap().pop().unwrap();
-            let due_again = Utc::now() - chrono::Duration::seconds(1);
-            s.finish_success(job.device.id, "w", snapshot, None, Duration::ZERO, due_again, None)
+        s.upsert_credential("default", "admin", "pw", None)
+            .await
+            .unwrap();
+        s.insert_device(&crate::testing::device("r1"))
+            .await
+            .unwrap();
+        for snapshot in [
+            "hostname r1\npassword 7 AAA\n",
+            "hostname r1\npassword 7 BBB\n",
+        ] {
+            let job = s
+                .claim_due("w", 1, Duration::from_secs(60))
                 .await
+                .unwrap()
+                .pop()
                 .unwrap();
+            let due_again = Utc::now() - chrono::Duration::seconds(1);
+            s.finish_success(
+                job.device.id,
+                "w",
+                snapshot,
+                None,
+                Duration::ZERO,
+                due_again,
+                None,
+            )
+            .await
+            .unwrap();
         }
         let mask = |_: &str, t: &str| t.replace("AAA", "<removed>").replace("BBB", "<removed>");
 
         let dry = s.scrub_history(true, &mask).await.unwrap().unwrap();
-        assert_eq!((dry.versions_checked, dry.versions_changed, dry.blobs_freed), (2, 2, 0));
-        assert!(s.last_scrub().await.unwrap().is_none(), "dry runs are not recorded");
+        assert_eq!(
+            (dry.versions_checked, dry.versions_changed, dry.blobs_freed),
+            (2, 2, 0)
+        );
+        assert!(
+            s.last_scrub().await.unwrap().is_none(),
+            "dry runs are not recorded"
+        );
 
         let r = s.scrub_history(false, &mask).await.unwrap().unwrap();
         assert_eq!((r.versions_changed, r.devices_changed), (2, 1));
@@ -311,11 +348,21 @@ mod tests {
             let (_, text) = s.version_content("r1", Some(seq)).await.unwrap();
             assert_eq!(text, "hostname r1\npassword 7 <removed>\n");
         }
-        assert_eq!(s.scrub_history(false, &mask).await.unwrap().unwrap().versions_changed, 0);
+        assert_eq!(
+            s.scrub_history(false, &mask)
+                .await
+                .unwrap()
+                .unwrap()
+                .versions_changed,
+            0
+        );
         assert!(!s.last_scrub().await.unwrap().unwrap().running);
 
         // A report left "running" by a server that stopped mid-run.
-        let stale = ScrubReport { running: true, ..Default::default() };
+        let stale = ScrubReport {
+            running: true,
+            ..Default::default()
+        };
         s.put_setting(LAST_SCRUB_KEY, &stale, None).await.unwrap();
         let r = s.last_scrub().await.unwrap().unwrap();
         assert!(!r.running && r.error.is_some(), "{r:?}");

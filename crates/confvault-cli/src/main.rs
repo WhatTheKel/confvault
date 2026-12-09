@@ -645,14 +645,20 @@ async fn run() -> Result<()> {
                     let p = s.secret_policy().await?;
                     println!(
                         "passwords and keys in backups: {}",
-                        if p.mask { "hidden" } else { "KEPT in clear text" }
+                        if p.mask {
+                            "hidden"
+                        } else {
+                            "KEPT in clear text"
+                        }
                     );
                     println!(
                         "devices with possible unmasked secrets: {}",
                         s.devices_with_secret_warnings(None).await?
                     );
                     match s.last_scrub().await? {
-                        Some(r) => println!("last history clean-up: {}", serde_json::to_string(&r)?),
+                        Some(r) => {
+                            println!("last history clean-up: {}", serde_json::to_string(&r)?)
+                        }
                         None => println!("last history clean-up: never"),
                     }
                 }
@@ -698,7 +704,10 @@ async fn run() -> Result<()> {
                         if dry_run {
                             String::new()
                         } else {
-                            format!("; freed {} old stored config(s) in {} ms", r.blobs_freed, r.took_ms)
+                            format!(
+                                "; freed {} old stored config(s) in {} ms",
+                                r.blobs_freed, r.took_ms
+                            )
                         }
                     );
                 }

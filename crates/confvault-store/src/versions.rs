@@ -306,7 +306,8 @@ mod tests {
                 snap,
                 key,
                 Duration::from_millis(5),
-                due_again, None,
+                due_again,
+                None,
             )
             .await
             .unwrap()

@@ -70,7 +70,9 @@ async fn set_secrets(
 ) -> ApiResult<Json<Secrets>> {
     p.require("settings:write")?;
     let before = s.store.secret_policy().await?;
-    s.store.set_secret_policy(&policy, Some(&p.username)).await?;
+    s.store
+        .set_secret_policy(&policy, Some(&p.username))
+        .await?;
     s.store
         .audit(&p.audit(
             "settings.secrets",
@@ -108,9 +110,7 @@ async fn scrub_secrets(
     }
     let drivers = s.drivers.current();
     if q.dry_run {
-        let r = scrub(&s.store, &drivers, true)
-            .await?
-            .ok_or_else(busy)?;
+        let r = scrub(&s.store, &drivers, true).await?.ok_or_else(busy)?;
         return Ok((StatusCode::OK, Json(r)));
     }
     if s.store.last_scrub().await?.is_some_and(|r| r.running) {
@@ -129,7 +129,9 @@ async fn scrub_secrets(
                 ms = r.took_ms,
                 "secret rules re-applied to history"
             ),
-            Ok(None) => tracing::warn!("history clean-up skipped: pruning or another clean-up is running"),
+            Ok(None) => {
+                tracing::warn!("history clean-up skipped: pruning or another clean-up is running")
+            }
             Err(e) => tracing::error!("history clean-up failed: {e}"),
         }
     });

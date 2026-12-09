@@ -3,7 +3,9 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::Utc;
-use confvault_store::{Channel, ChannelKind, ChannelSecret, NotificationEvent, SmtpSecurity, Store};
+use confvault_store::{
+    Channel, ChannelKind, ChannelSecret, NotificationEvent, SmtpSecurity, Store,
+};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -86,7 +88,11 @@ impl Notifier {
         Ok(Some(sent))
     }
 
-    async fn deliver(&self, ch: &Channel, secret: &ChannelSecret) -> confvault_store::Result<usize> {
+    async fn deliver(
+        &self,
+        ch: &Channel,
+        secret: &ChannelSecret,
+    ) -> confvault_store::Result<usize> {
         let mut cursor = ch.cursor;
         let mut sent = 0;
         loop {
@@ -98,7 +104,10 @@ impl Notifier {
             if matched.is_empty() {
                 self.store.channel_advanced(ch.id, last, 0).await?;
             } else {
-                let digest = Digest { events: matched, test: false };
+                let digest = Digest {
+                    events: matched,
+                    test: false,
+                };
                 match self.send(ch, secret, &digest).await {
                     Ok(()) => {
                         self.store
@@ -142,7 +151,14 @@ impl Notifier {
     pub async fn test(&self, id: i64) -> confvault_store::Result<Result<(), String>> {
         let (ch, secret) = self.store.channel_with_secret(id).await?;
         let result = self
-            .send(&ch, &secret, &Digest { events: vec![], test: true })
+            .send(
+                &ch,
+                &secret,
+                &Digest {
+                    events: vec![],
+                    test: true,
+                },
+            )
             .await
             .map_err(|e| format!("{e:#}"));
         self.store
@@ -156,7 +172,13 @@ impl Notifier {
         match ch.kind {
             ChannelKind::Email => {
                 let mail = ch.email.as_ref().context("email settings missing")?;
-                send_email(mail, secret.smtp_password.as_deref(), &d.title(), &d.plain(&links)).await
+                send_email(
+                    mail,
+                    secret.smtp_password.as_deref(),
+                    &d.title(),
+                    &d.plain(&links),
+                )
+                .await
             }
             ChannelKind::Slack => self.post(secret, slack(d, &links), None).await,
             ChannelKind::Teams => self.post(secret, teams(d, &links), None).await,
@@ -167,7 +189,12 @@ impl Notifier {
         }
     }
 
-    async fn post(&self, secret: &ChannelSecret, body: serde_json::Value, sign: Option<&str>) -> Result<()> {
+    async fn post(
+        &self,
+        secret: &ChannelSecret,
+        body: serde_json::Value,
+        sign: Option<&str>,
+    ) -> Result<()> {
         let url = secret.url.as_deref().context("the channel has no URL")?;
         let body = serde_json::to_vec(&body)?;
         let mut req = self
@@ -176,9 +203,10 @@ impl Notifier {
             .header(reqwest::header::CONTENT_TYPE, "application/json");
         if let Some(key) = sign {
             let ts = Utc::now().timestamp().to_string();
-            req = req
-                .header("X-Confvault-Timestamp", &ts)
-                .header("X-Confvault-Signature", format!("sha256={}", signature(key, &ts, &body)));
+            req = req.header("X-Confvault-Timestamp", &ts).header(
+                "X-Confvault-Signature",
+                format!("sha256={}", signature(key, &ts, &body)),
+            );
         }
         // Errors from reqwest include the URL; Slack and Teams URLs are
         // credentials, so report only what went wrong.
@@ -203,7 +231,14 @@ impl Notifier {
         if !status.is_success() {
             let text = res.text().await.unwrap_or_default();
             let text: String = text.chars().take(300).collect();
-            bail!("the server answered {status}{}", if text.trim().is_empty() { String::new() } else { format!(": {}", text.trim()) });
+            bail!(
+                "the server answered {status}{}",
+                if text.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", text.trim())
+                }
+            );
         }
         Ok(())
     }
@@ -277,7 +312,8 @@ impl Digest<'_> {
         if self.test {
             return "Confvault: test notification".into();
         }
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = Vec::new();
         let (f, r, c, x) = (
             self.count("backup_failed"),
@@ -286,7 +322,11 @@ impl Digest<'_> {
             self.count("secret_unmasked"),
         );
         if x > 0 {
-            parts.push(plural(x, "possible unmasked secret", "possible unmasked secrets"));
+            parts.push(plural(
+                x,
+                "possible unmasked secret",
+                "possible unmasked secrets",
+            ));
         }
         if f > 0 {
             parts.push(plural(f, "backup failing", "backups failing"));
@@ -314,17 +354,22 @@ impl Digest<'_> {
     }
 
     fn more(&self) -> Option<String> {
-        (self.events.len() > MAX_LINES).then(|| format!("…and {} more", self.events.len() - MAX_LINES))
+        (self.events.len() > MAX_LINES)
+            .then(|| format!("…and {} more", self.events.len() - MAX_LINES))
     }
 
     fn plain(&self, links: &Links) -> String {
         if self.test {
-            return "This is a test from Confvault. Notifications for this channel are working.\n".into();
+            return "This is a test from Confvault. Notifications for this channel are working.\n"
+                .into();
         }
         let mut out = format!("{}\n\n", self.title());
         for e in self.ordered().into_iter().take(MAX_LINES) {
             let l = Line::of(e);
-            out.push_str(&format!("{:<10} {} ({}): {}\n", l.label, e.hostname, e.device_group, l.text));
+            out.push_str(&format!(
+                "{:<10} {} ({}): {}\n",
+                l.label, e.hostname, e.device_group, l.text
+            ));
             if let Some(u) = links.device(e) {
                 out.push_str(&format!("{:<10} {u}\n", ""));
             }
@@ -347,7 +392,13 @@ impl Line {
         let n = e.failures.unwrap_or(0);
         match e.kind.as_str() {
             "backup_failed" => {
-                let first = e.error.as_deref().unwrap_or("").lines().next().unwrap_or("");
+                let first = e
+                    .error
+                    .as_deref()
+                    .unwrap_or("")
+                    .lines()
+                    .next()
+                    .unwrap_or("");
                 let first: String = first.chars().take(200).collect();
                 Line {
                     label: "FAILED",
@@ -364,7 +415,10 @@ impl Line {
             },
             "backup_recovered" => Line {
                 label: "RECOVERED",
-                text: format!("backing up again after {n} failure{}", if n == 1 { "" } else { "s" }),
+                text: format!(
+                    "backing up again after {n} failure{}",
+                    if n == 1 { "" } else { "s" }
+                ),
             },
             _ => Line {
                 label: "CHANGED",
@@ -380,7 +434,9 @@ impl Line {
 }
 
 fn slack_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn slack(d: &Digest, links: &Links) -> serde_json::Value {
@@ -493,12 +549,16 @@ async fn send_email(
         .subject(subject)
         .header(ContentType::TEXT_PLAIN);
     for to in &m.to {
-        msg = msg.to(to.parse::<Mailbox>().with_context(|| format!("recipient {to}"))?);
+        msg = msg.to(to
+            .parse::<Mailbox>()
+            .with_context(|| format!("recipient {to}"))?);
     }
     let msg = msg.body(body.to_string())?;
     let builder = match m.security {
         SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&m.smtp_host)?,
-        SmtpSecurity::Starttls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&m.smtp_host)?,
+        SmtpSecurity::Starttls => {
+            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&m.smtp_host)?
+        }
         SmtpSecurity::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&m.smtp_host),
     };
     let port = m.smtp_port.unwrap_or(match m.security {
@@ -548,25 +608,42 @@ mod tests {
                 ..ev(4, "secret_unmasked", "fw1", None)
             },
         ];
-        let d = Digest { events: events.iter().collect(), test: false };
+        let d = Digest {
+            events: events.iter().collect(),
+            test: false,
+        };
         assert_eq!(
             d.title(),
             "Confvault: 1 possible unmasked secret, 1 backup failing, 1 backup recovered, 1 config changed"
         );
         let links = Links(Some("https://cv.example.com"));
         let plain = d.plain(&links);
-        assert!(plain.contains("FAILED     core 1 (dc1): 3 failures in a row: timed out after 30 s\n"), "{plain}");
+        assert!(
+            plain.contains("FAILED     core 1 (dc1): 3 failures in a row: timed out after 30 s\n"),
+            "{plain}"
+        );
         assert!(plain.contains("https://cv.example.com/devices/core%201\n"));
         assert!(
             plain.contains("SECRET?    fw1 (dc1): 1 line may hold an unmasked secret (SNMP community): line 12\n"),
             "{plain}"
         );
-        assert!(plain.find("SECRET?") < plain.find("FAILED"), "secrets first: {plain}");
+        assert!(
+            plain.find("SECRET?") < plain.find("FAILED"),
+            "secrets first: {plain}"
+        );
         assert!(plain.contains("https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7"));
         let s = slack(&d, &links)["text"].as_str().unwrap().to_string();
-        assert!(s.contains("<https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7|sw&lt;1&gt;>"), "{s}");
+        assert!(
+            s.contains("<https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7|sw&lt;1&gt;>"),
+            "{s}"
+        );
         let t = teams(&d, &links).to_string();
-        assert!(t.contains("[sw\\\\<1\\\\>](https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7)"), "{t}");
+        assert!(
+            t.contains(
+                "[sw\\\\<1\\\\>](https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7)"
+            ),
+            "{t}"
+        );
         let w = webhook(&d, &Links(None));
         assert_eq!(w["events"][0]["kind"], "secret_unmasked");
         assert_eq!(w["events"][1]["kind"], "backup_failed");
@@ -575,10 +652,21 @@ mod tests {
 
     #[test]
     fn long_digests_are_cut() {
-        let events: Vec<_> = (0..30).map(|i| ev(i, "config_changed", "x", None)).collect();
-        let d = Digest { events: events.iter().collect(), test: false };
+        let events: Vec<_> = (0..30)
+            .map(|i| ev(i, "config_changed", "x", None))
+            .collect();
+        let d = Digest {
+            events: events.iter().collect(),
+            test: false,
+        };
         assert!(d.plain(&Links(None)).ends_with("…and 5 more\n"));
-        assert_eq!(webhook(&d, &Links(None))["events"].as_array().unwrap().len(), 30);
+        assert_eq!(
+            webhook(&d, &Links(None))["events"]
+                .as_array()
+                .unwrap()
+                .len(),
+            30
+        );
     }
 
     #[test]
@@ -591,6 +679,9 @@ mod tests {
     #[test]
     fn signs_timestamp_and_body() {
         // printf '1700000000.{}' | openssl dgst -sha256 -hmac key
-        assert_eq!(signature("key", "1700000000", b"{}"), "9d713ed406bb7076d4123f0dc2c39d2df5c654ed4b0cd56b52c8b4c940bd63ae");
+        assert_eq!(
+            signature("key", "1700000000", b"{}"),
+            "9d713ed406bb7076d4123f0dc2c39d2df5c654ed4b0cd56b52c8b4c940bd63ae"
+        );
     }
 }

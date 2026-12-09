@@ -10,37 +10,81 @@ fn masking_leaves_password_settings_alone_and_hides_values() {
         ("cisco_ios", "no service password-recovery", false),
         ("cisco_ios", " login authentication VTY", false),
         ("cisco_ios", " transport input ssh", false),
-        ("cisco_ios", "aaa authentication enable default group TAC enable", false),
-        ("cisco_ios", "crypto pki trustpoint TP-self-signed-1234", false),
+        (
+            "cisco_ios",
+            "aaa authentication enable default group TAC enable",
+            false,
+        ),
+        (
+            "cisco_ios",
+            "crypto pki trustpoint TP-self-signed-1234",
+            false,
+        ),
         ("cisco_ios", " ppp chap hostname r1", false),
         ("aruba_aoss", "password minimum-length 8", false),
         ("aruba_aoss", "password configuration-control", false),
         ("aruba_aoss", "password aging 90", false),
         ("aruba_aoss", "password manager", false),
         ("aruba_aoscx", "password complexity", false),
-        ("juniper_junos", "    authentication-order [ radius password ];", false),
+        (
+            "juniper_junos",
+            "    authentication-order [ radius password ];",
+            false,
+        ),
         ("juniper_junos", "        password {", false),
         ("juniper_junos", "            minimum-length 10;", false),
-        ("juniper_junos", "            encrypted-password \"$6$abc\"; ## SECRET-DATA", true),
+        (
+            "juniper_junos",
+            "            encrypted-password \"$6$abc\"; ## SECRET-DATA",
+            true,
+        ),
         ("juniper_junos", "    plain-text-password;", false),
         ("fortinet_fortios", "    set auth-type password", false),
         ("fortinet_fortios", "    set authmethod psk", false),
         ("fortinet_fortios", "config system password-policy", false),
-        ("fortinet_fortios", "    set admin-lockout-threshold 3", false),
+        (
+            "fortinet_fortios",
+            "    set admin-lockout-threshold 3",
+            false,
+        ),
         ("paloalto_panos", "      password-complexity {", false),
         ("paloalto_panos", "        enabled yes;", false),
         ("huawei_vrp", " authentication-mode aaa", false),
         ("huawei_vrp", " password-control login-attempt 3", false),
-        ("arista_eos", "username admin privilege 15 role network-admin secret sha512 $6$xyz", true),
+        (
+            "arista_eos",
+            "username admin privilege 15 role network-admin secret sha512 $6$xyz",
+            true,
+        ),
         ("arista_eos", "management api http-commands", false),
-        ("mikrotik_routeros", "/user group add name=read policy=local,telnet,ssh,read,password", false),
-        ("mikrotik_routeros", "/ip service set telnet disabled=yes", false),
+        (
+            "mikrotik_routeros",
+            "/user group add name=read policy=local,telnet,ssh,read,password",
+            false,
+        ),
+        (
+            "mikrotik_routeros",
+            "/ip service set telnet disabled=yes",
+            false,
+        ),
         ("f5_tmos", "    password-memory 0", false),
         ("f5_tmos", "auth password-policy {", false),
         ("cisco_aireos", "config passwd-cleartext disable", false),
-        ("cisco_ios", "banner motd ^C Authorised users only. Your password is personal. ^C", false),
-        ("cisco_ios", "username bk privilege 15 password 0 Plain1", true),
-        ("cisco_nxos", "username admin password 5 $5$abc role network-admin", true),
+        (
+            "cisco_ios",
+            "banner motd ^C Authorised users only. Your password is personal. ^C",
+            false,
+        ),
+        (
+            "cisco_ios",
+            "username bk privilege 15 password 0 Plain1",
+            true,
+        ),
+        (
+            "cisco_nxos",
+            "username admin password 5 $5$abc role network-admin",
+            true,
+        ),
     ];
     let mut bad = vec![];
     for (n, line, must) in cases {
@@ -49,7 +93,10 @@ fn masking_leaves_password_settings_alone_and_hides_values() {
         let changed = out != *line;
         let warn = secrets::find_unmasked(&out);
         if changed != *must {
-            bad.push(format!("{} {n}: {line:?} -> {out:?}", if *must { "MISSED" } else { "FALSE+" }));
+            bad.push(format!(
+                "{} {n}: {line:?} -> {out:?}",
+                if *must { "MISSED" } else { "FALSE+" }
+            ));
         }
         if !*must && !warn.is_empty() {
             bad.push(format!("FALSE WARN {n}: {line:?} {warn:?}"));
@@ -63,28 +110,63 @@ fn new_drivers_hide_secrets_but_keep_settings() {
     let d = Drivers::builtin().unwrap();
     let cases: &[(&str, &str, bool)] = &[
         ("opengear", "auth.password_enabled=true", false),
-        ("opengear", "services.ssh.password_authentication=true", false),
+        (
+            "opengear",
+            "services.ssh.password_authentication=true",
+            false,
+        ),
         ("opengear", "snmpd.community_enabled=false", false),
         ("opengear", "users[0].hashed_password=\"$6$a\\\"b$c\"", true),
         ("opengear", "config.system.snmp.community_enabled on", false),
         ("opengear", "config.users.user1.keyboard us", false),
         ("opengear", "config.system.ssh.keytype rsa", false),
-        ("opengear", "config.ipsec.tunnels.tunnel1.secret S3cr3t", true),
+        (
+            "opengear",
+            "config.ipsec.tunnels.tunnel1.secret S3cr3t",
+            true,
+        ),
         ("opengear", "config.system.snmp.privpassword Pr1v", true),
         ("siemens_ruggedcom_rox", "snmp community public", true),
         ("siemens_ruggedcom_rox", "  community 65000:100", false),
-        ("siemens_ruggedcom_ros", "#\n# SNMP Users\n#\nName, IP Address, Auth Protocol, Auth Key, Priv Protocol, Priv Key\n\"u1\", 10.0.0.1, HMACSHA, \"Ak1\", CBC-DES, \"Pk1\"\n", true),
-        ("siemens_ruggedcom_ros", "#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Community Hall\", \"ops\"\n\"sw2\", \"x\", \"y\"\n", false),
-        ("siemens_ruggedcom_ros", "#\n# Passwords\n#\nAuth Type, Admin Password\n Local, Adm1\n", true),
+        (
+            "siemens_ruggedcom_ros",
+            "#\n# SNMP Users\n#\nName, IP Address, Auth Protocol, Auth Key, Priv Protocol, Priv Key\n\"u1\", 10.0.0.1, HMACSHA, \"Ak1\", CBC-DES, \"Pk1\"\n",
+            true,
+        ),
+        (
+            "siemens_ruggedcom_ros",
+            "#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Community Hall\", \"ops\"\n\"sw2\", \"x\", \"y\"\n",
+            false,
+        ),
+        (
+            "siemens_ruggedcom_ros",
+            "#\n# Passwords\n#\nAuth Type, Admin Password\n Local, Adm1\n",
+            true,
+        ),
     ];
     let mut bad = vec![];
     for (n, line, must) in cases {
         let out = secrets::mask(Some(&d.get(n).unwrap()), line);
         let changed = out != *line;
-        if changed != *must { bad.push(format!("{} {n}: {line:?} -> {out:?}", if *must {"MISSED"} else {"FALSE+"})); }
+        if changed != *must {
+            bad.push(format!(
+                "{} {n}: {line:?} -> {out:?}",
+                if *must { "MISSED" } else { "FALSE+" }
+            ));
+        }
         let w = secrets::find_unmasked(&out);
-        if !w.is_empty() { bad.push(format!("WARN {n}: {out:?} {w:?}")); }
-        if *must && (out.contains("Adm1") || out.contains("S3cr3t") || out.contains("Pr1v") || out.contains("Ak1") || out.contains("b$c")) { bad.push(format!("LEAK {n}: {out:?}")); }
+        if !w.is_empty() {
+            bad.push(format!("WARN {n}: {out:?} {w:?}"));
+        }
+        if *must
+            && (out.contains("Adm1")
+                || out.contains("S3cr3t")
+                || out.contains("Pr1v")
+                || out.contains("Ak1")
+                || out.contains("b$c"))
+        {
+            bad.push(format!("LEAK {n}: {out:?}"));
+        }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }

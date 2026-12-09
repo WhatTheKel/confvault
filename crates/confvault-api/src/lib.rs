@@ -6,19 +6,19 @@
 
 pub mod auth;
 pub mod error;
+pub mod gitexport;
+pub mod notify;
 mod oidc;
 mod routes_admin;
 mod routes_auth;
 mod routes_devices;
 mod routes_drivers;
+mod routes_git;
 mod routes_groups;
+mod routes_notify;
 pub mod routes_secrets;
 pub mod routes_settings;
 mod routes_sources;
-pub mod gitexport;
-pub mod notify;
-mod routes_git;
-mod routes_notify;
 pub mod tls;
 mod web;
 

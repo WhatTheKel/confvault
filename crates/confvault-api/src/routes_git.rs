@@ -162,7 +162,9 @@ async fn forget_host_key(State(s): State<AppState>, p: Principal) -> ApiResult<J
 async fn run_git(State(s): State<AppState>, p: Principal) -> ApiResult<StatusCode> {
     p.require("settings:write")?;
     let Some(git) = &s.git else {
-        return Err(ApiError::conflict("this server does not run the Git export"));
+        return Err(ApiError::conflict(
+            "this server does not run the Git export",
+        ));
     };
     if !s.store.git_export_config().await?.enabled {
         return Err(ApiError::conflict("Git export is turned off"));
