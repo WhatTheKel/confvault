@@ -21,6 +21,8 @@ secrets:
   # community (Passwords, RADIUS/TACACS+ servers, SNMP users and
   # communities, Passwords Encryption). The whole rows go, so the server
   # addresses in those sections are hidden too.
-  - pattern: '^([^#\n]*(?i:password|passphrase|secret|auth key|priv key|community)[^\n]*\n)(?:[^#\s][^\n]*(?:\n|$))+'
+  # The header row is the line right after a "#" title line, so a value
+  # that happens to say "Community" is not taken for one.
+  - pattern: '^(#[^\n]*\n[^#\n]*(?i:password|passphrase|secret|auth key|priv key|community)[^\n]*\n)(?:[ \t]*[^#\s][^\n]*(?:\n|$))+'
     replace: "$1<removed>\n"
 exit: logout

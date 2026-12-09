@@ -627,7 +627,7 @@ mod tests {
             ("siemens_ruggedcom_ros", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\nPrimary, 10.0.0.9, 1812, RadK, RadK\nBackup, 10.0.0.10, 1812, RadK, RadK\n#\n# SNMP Users\n", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\n<removed>\n#\n# SNMP Users\n"),
             ("siemens_ruggedcom_rox", "  auth-key AuthPw1", "  auth-key <removed>"),
             ("siemens_ruggedcom_rox", "   password $1$abcd$efgh", "   password <removed>"),
-            ("siemens_ruggedcom_rox", "  community public", "  community <removed>"),
+            ("siemens_ruggedcom_rox", "snmp community public", "snmp community <removed>"),
             ("opengear", "users[0].hashed_password=\"$6$abc$def\"", "users[0].hashed_password=\"<removed>\""),
             ("opengear", "snmpd.community=\"private\"", "snmpd.community=\"<removed>\""),
             ("opengear", "auth.radiusPassword=\"RadPw\"", "auth.radiusPassword=\"<removed>\""),

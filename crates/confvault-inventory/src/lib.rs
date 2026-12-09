@@ -123,7 +123,6 @@ const BUILTIN_MAP: &[(&str, &str)] = &[
     ("cisco-aireos", "cisco_aireos"),
     ("cisco-wlc", "cisco_aireos"),
     ("ruggedcom", "siemens_ruggedcom_ros"),
-    ("ros", "siemens_ruggedcom_ros"),
     ("ruggedcom-ros", "siemens_ruggedcom_ros"),
     ("siemens-ros", "siemens_ruggedcom_ros"),
     ("rox", "siemens_ruggedcom_rox"),

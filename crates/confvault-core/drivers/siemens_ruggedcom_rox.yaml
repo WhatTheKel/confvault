@@ -6,8 +6,6 @@ comment: '! '
 pager:
   pattern: '(?i)--\s*more\s*--'
   send: ' '
-pre_commands:
-  - terminal screen-length 0
 commands:
   - cmd: show chassis
     cleanup:
@@ -16,6 +14,6 @@ commands:
 secrets:
   # Hashes ($1$, $6$) and clear values after password/secret/key words are
   # left to the shared safety net; these are the ROX-specific ones.
-  - pattern: '^(\s*(?:auth-key|priv-key|shared-secret|pre-shared-key|psk|community|community-name|key-string|md5-key)) \S+'
+  - pattern: '^(\s*(?:auth-key|priv-key|shared-secret|pre-shared-key|psk|snmp community|community-name|key-string|md5-key)) \S+'
     replace: '$1 <removed>'
 exit: exit

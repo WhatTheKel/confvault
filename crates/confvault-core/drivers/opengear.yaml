@@ -9,11 +9,13 @@ commands:
   - cmd: 'ogcli export 2>/dev/null || config -g config'
 secrets:
   # Opengear OS: users[0].hashed_password="...", snmp community, RADIUS
-  # and TACACS+ secrets, IPsec and Wi-Fi keys.
-  - pattern: '^(\s*[\w.\[\]]*?(?i:password|passphrase|secret|psk|community|auth_key|priv_key|private_key)\w*=)(?:"[^"]*"|\S+)'
+  # and TACACS+ secrets, IPsec and Wi-Fi keys. The field name must end in
+  # the word, so settings like password_enabled=true stay.
+  - pattern: '^(\s*[\w.\[\]]*?(?i:password|passphrase|secret|psk|community|auth_key|priv_key|private_key|shared_key|secret_key)=)(?:"(?:[^"\\]|\\.)*"|\S+)'
     replace: '$1"<removed>"'
-  # Older range: "config.users.user1.password $1$...".
-  - pattern: '^(config\.\S*?(?i:password|passphrase|secret|psk|community|key)\S*) .+$'
+  # Older range: "config.users.user1.password $1$..." (the last part of
+  # the name ends in the word; not community_enabled or keyboard).
+  - pattern: '^(config\.(?:[\w-]+\.)*[\w-]*?(?i:password|passphrase|secret|psk|community|authkey|privkey|privatekey|presharedkey|secretkey)) \S.*$'
     replace: '$1 <removed>'
   # PEM private keys (certificates, SSH host keys) in either format.
   - pattern: '(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----'

@@ -57,3 +57,34 @@ fn masking_leaves_password_settings_alone_and_hides_values() {
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
 }
+
+#[test]
+fn new_drivers_hide_secrets_but_keep_settings() {
+    let d = Drivers::builtin().unwrap();
+    let cases: &[(&str, &str, bool)] = &[
+        ("opengear", "auth.password_enabled=true", false),
+        ("opengear", "services.ssh.password_authentication=true", false),
+        ("opengear", "snmpd.community_enabled=false", false),
+        ("opengear", "users[0].hashed_password=\"$6$a\\\"b$c\"", true),
+        ("opengear", "config.system.snmp.community_enabled on", false),
+        ("opengear", "config.users.user1.keyboard us", false),
+        ("opengear", "config.system.ssh.keytype rsa", false),
+        ("opengear", "config.ipsec.tunnels.tunnel1.secret S3cr3t", true),
+        ("opengear", "config.system.snmp.privpassword Pr1v", true),
+        ("siemens_ruggedcom_rox", "snmp community public", true),
+        ("siemens_ruggedcom_rox", "  community 65000:100", false),
+        ("siemens_ruggedcom_ros", "#\n# SNMP Users\n#\nName, IP Address, Auth Protocol, Auth Key, Priv Protocol, Priv Key\n\"u1\", 10.0.0.1, HMACSHA, \"Ak1\", CBC-DES, \"Pk1\"\n", true),
+        ("siemens_ruggedcom_ros", "#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Community Hall\", \"ops\"\n\"sw2\", \"x\", \"y\"\n", false),
+        ("siemens_ruggedcom_ros", "#\n# Passwords\n#\nAuth Type, Admin Password\n Local, Adm1\n", true),
+    ];
+    let mut bad = vec![];
+    for (n, line, must) in cases {
+        let out = secrets::mask(Some(&d.get(n).unwrap()), line);
+        let changed = out != *line;
+        if changed != *must { bad.push(format!("{} {n}: {line:?} -> {out:?}", if *must {"MISSED"} else {"FALSE+"})); }
+        let w = secrets::find_unmasked(&out);
+        if !w.is_empty() { bad.push(format!("WARN {n}: {out:?} {w:?}")); }
+        if *must && (out.contains("Adm1") || out.contains("S3cr3t") || out.contains("Pr1v") || out.contains("Ak1") || out.contains("b$c")) { bad.push(format!("LEAK {n}: {out:?}")); }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
