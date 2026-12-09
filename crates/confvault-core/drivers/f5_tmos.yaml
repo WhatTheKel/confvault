@@ -1,0 +1,21 @@
+name: f5_tmos
+description: F5 BIG-IP TMOS (tmsh; also from a bash login shell)
+# tmsh: "admin@(bigip1)(cfg-sync Standalone)(Active)(/Common)(tmos)# "
+# bash: "[admin@bigip1:Active:Standalone] ~ # "
+prompt: '^(?:[\w.-]+@\([^)]+\)(?:\([^)]*\))*\(tmos\)#|\[[^\]]+\] \S+ #)\s?$'
+comment: '# '
+pager:
+  pattern: '^---\(less \d+%\)---'
+commands:
+  # Start tmsh when logged in to bash; harmless when already in tmsh.
+  - cmd: tmsh
+    changes_prompt: true
+    save: false
+  - cmd: modify cli preference pager disabled display-threshold 0
+    save: false
+  - show sys version
+  - show running-config
+secrets:
+  - pattern: '^(\s*(?:encrypted-password|password|passphrase|secret|community-name|auth-password|auth-password-encrypted|privacy-password|privacy-password-encrypted|bind-pw|shared-secret)) \S+'
+    replace: '$1 <removed>'
+exit: quit

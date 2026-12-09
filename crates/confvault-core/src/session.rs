@@ -66,7 +66,7 @@ pub enum SessionError {
 }
 
 static LOGIN_USER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(user ?name|login)\s*:\s*$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)(user(?: ?name)?|login)\s*:\s*$").unwrap());
 static LOGIN_PASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)password\s*:\s*$").unwrap());
 static LOGIN_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -101,7 +101,16 @@ pub async fn backup<C: Conn>(
 
     let mut snapshot = String::new();
     for c in &driver.commands {
-        let mut out = s.run(&c.cmd, &prompt).await?;
+        let mut out = if c.changes_prompt {
+            let (out, new_prompt) = s.run_to_any_prompt(&c.cmd).await?;
+            prompt = new_prompt;
+            out
+        } else {
+            s.run(&c.cmd, &prompt).await?
+        };
+        if !c.save {
+            continue;
+        }
         for rule in &c.cleanup {
             out = rule.apply(&out);
         }
@@ -206,13 +215,16 @@ impl<C: Conn> Session<'_, C> {
 
     /// Reach the first prompt, answering in-band login prompts if enabled.
     async fn login(&mut self, creds: &Credentials) -> Result<String, SessionError> {
-        let others: Vec<&Regex> = if self.opts.inband_login {
+        let mut others: Vec<&Regex> = if self.opts.inband_login {
             vec![&*LOGIN_USER, &*LOGIN_PASS]
         } else {
             vec![]
         };
+        let builtin = others.len();
+        others.extend(self.driver.login_answers.iter().map(|a| &a.pattern));
         let mut nudged = false;
         let mut attempts = 0;
+        let mut answered = 0;
         loop {
             let res = self.wait(None, &others, "initial prompt").await;
             if let Err(SessionError::Timeout(_)) = &res {
@@ -225,6 +237,16 @@ impl<C: Conn> Session<'_, C> {
             }
             match res? {
                 Hit::Prompt(p) => return Ok(p),
+                Hit::Other(i) if i >= builtin => {
+                    answered += 1;
+                    if answered > 5 {
+                        return Err(SessionError::Auth(
+                            "the device keeps asking the same login question".into(),
+                        ));
+                    }
+                    let send = self.driver.login_answers[i - builtin].send.clone();
+                    self.send_line(&send).await?;
+                }
                 Hit::Other(i) => {
                     // Only text after our last answer counts, so a banner
                     // saying "access denied" is not mistaken for a failure.
@@ -278,13 +300,31 @@ impl<C: Conn> Session<'_, C> {
         self.send_line(cmd).await?;
         self.wait(Some(prompt), &[], &format!("output of {cmd:?}"))
             .await?;
+        Ok(self.output(cmd))
+    }
+
+    /// Run a command that switches mode: wait for any prompt the driver
+    /// recognises and return the output and the new prompt.
+    async fn run_to_any_prompt(&mut self, cmd: &str) -> Result<(String, String), SessionError> {
+        self.send_line(cmd).await?;
+        let Hit::Prompt(p) = self
+            .wait(None, &[], &format!("prompt after {cmd:?}"))
+            .await?
+        else {
+            unreachable!("no other patterns given")
+        };
+        Ok((self.output(cmd), p))
+    }
+
+    /// The buffered output of `cmd`, without its echo and the prompt.
+    fn output(&self, cmd: &str) -> String {
         let text = normalize(&self.buf);
         let mut lines: Vec<&str> = text.lines().collect();
         lines.pop(); // trailing prompt
         if lines.first().is_some_and(|l| l.contains(cmd)) {
             lines.remove(0); // echoed command
         }
-        Ok(lines.join("\n"))
+        lines.join("\n")
     }
 }
 
@@ -304,6 +344,10 @@ mod tests {
         pager_pending: Option<String>,
         /// What the device shows when a reply fills the screen.
         more: &'static str,
+        /// Commands that switch mode, and the prompt they lead to.
+        modes: HashMap<&'static str, &'static str>,
+        /// A question shown before the first prompt, if any.
+        gate: Option<&'static str>,
     }
 
     impl FakeDevice {
@@ -326,7 +370,16 @@ mod tests {
                 awaiting_enable_pw: false,
                 pager_pending: None,
                 more,
+                modes: HashMap::new(),
+                gate: None,
             }
+        }
+
+        /// Ask `question` first and show the prompt only once answered.
+        fn gated(mut self, question: &'static str) -> Self {
+            self.out = VecDeque::from([format!("\r\nWelcome\r\n{question}").into_bytes()]);
+            self.gate = Some(question);
+            self
         }
     }
 
@@ -340,6 +393,17 @@ mod tests {
 
         async fn send(&mut self, data: &[u8]) -> io::Result<()> {
             let line = String::from_utf8_lossy(data).trim_end().to_string();
+            if self.gate.take().is_some() {
+                self.out
+                    .push_back(format!("\r\n{}", self.prompt).into_bytes());
+                return Ok(());
+            }
+            if let Some(p) = self.modes.get(line.as_str()) {
+                self.prompt = (*p).into();
+                self.out
+                    .push_back(format!("{line}\r\n{p}").into_bytes());
+                return Ok(());
+            }
             if data == b" " {
                 let rest = self.pager_pending.take().unwrap();
                 self.out
@@ -541,6 +605,69 @@ mod tests {
         assert!(snap.contains("  key-string password <removed>"), "{snap}");
         assert!(snap.contains("  password encrypted <removed>"), "{snap}");
         assert!(snap.contains("snmp-server community <removed> RO"), "{snap}");
+    }
+
+    #[tokio::test]
+    async fn fortios_vdom_switches_context_and_skips_mode_commands() {
+        let drivers = Drivers::builtin().unwrap();
+        let fgt = drivers.get("fortinet_fortios_vdom").unwrap();
+        let mut dev = FakeDevice::with(
+            "FGT1 #",
+            "--More--",
+            HashMap::from([
+                // Only answered in the global context (see `modes`).
+                (
+                    "get system status",
+                    "Version: FortiGate-100F v7.2.8\nVirtual domain configuration: multiple\nSystem time: Tue Dec  9 10:00:00 2026\nUptime: 12 days",
+                ),
+                (
+                    "show",
+                    "#config-version=FG100F-7.2.8:opmode=0:vdom=1\n#conf_file_ver=123456\nconfig vdom\nedit root\nnext\nend\nconfig global\nconfig system admin\n    edit \"admin\"\n        set password ENC SH2abcdef\n    next\nend\nend",
+                ),
+            ]),
+        );
+        dev.modes = HashMap::from([("config global", "FGT1 (global) #"), ("end", "FGT1 #")]);
+        let snap = backup(&mut dev, &fgt, &creds(), &SessionOptions::default())
+            .await
+            .unwrap();
+
+        assert!(snap.contains("Virtual domain configuration: multiple"), "{snap}");
+        assert!(snap.contains("config vdom\nedit root"), "{snap}");
+        assert!(snap.contains("set password ENC <removed>"), "{snap}");
+        for gone in ["==== config global", "==== end", "System time", "Uptime", "conf_file_ver", "SH2abcdef"] {
+            assert!(!snap.contains(gone), "{gone:?} left in: {snap}");
+        }
+    }
+
+    #[tokio::test]
+    async fn login_answers_get_past_a_question_before_the_prompt() {
+        let drivers = Drivers::builtin().unwrap();
+        let aoss = drivers.get("aruba_aoss").unwrap();
+        let mut dev = FakeDevice::with(
+            "HP 2530-24G#",
+            "-- MORE --, next page: Space, next line: Enter, quit: Control-C",
+            HashMap::from([
+                ("show version", "Image stamp: /ws/swbuildm/YA.16.11.0016\nBoot Image: Primary"),
+                (
+                    "show running-config",
+                    "Running configuration:\n\n; J9773A Configuration Editor; Created on release #YA.16.11.0016\nhostname \"HP 2530-24G\"\n--PAGE--\npassword manager user-name admin sha1 \"0123456789abcdef\"\nsnmp-server community \"public\" unrestricted",
+                ),
+            ]),
+        )
+        .gated("Press any key to continue");
+        // Fails with a timeout unless the question is answered.
+        let opts = SessionOptions {
+            read_timeout: Duration::from_millis(300),
+            ..Default::default()
+        };
+        let snap = backup(&mut dev, &aoss, &creds(), &opts).await.unwrap();
+
+        assert!(snap.contains("Image stamp"), "{snap}");
+        assert!(snap.contains("hostname \"HP 2530-24G\""), "{snap}");
+        assert!(snap.contains("password manager user-name admin sha1 <removed>"), "{snap}");
+        assert!(snap.contains("snmp-server community <removed> unrestricted"), "{snap}");
+        assert!(!snap.contains("Running configuration:"), "{snap}");
+        assert!(!snap.contains("MORE"), "{snap}");
     }
 
     #[tokio::test]

@@ -95,6 +95,33 @@ const BUILTIN_MAP: &[(&str, &str)] = &[
     ("ios-xr", "cisco_iosxr"),
     ("cisco-iosxr", "cisco_iosxr"),
     ("cisco-ios-xr", "cisco_iosxr"),
+    ("panos", "paloalto_panos"),
+    ("pan-os", "paloalto_panos"),
+    ("paloalto-panos", "paloalto_panos"),
+    ("palo-alto-panos", "paloalto_panos"),
+    ("aoscx", "aruba_aoscx"),
+    ("aos-cx", "aruba_aoscx"),
+    ("arubaos-cx", "aruba_aoscx"),
+    ("aruba-aoscx", "aruba_aoscx"),
+    ("procurve", "aruba_aoss"),
+    ("aos-s", "aruba_aoss"),
+    ("arubaos-switch", "aruba_aoss"),
+    ("aruba-aoss", "aruba_aoss"),
+    ("hp-procurve", "aruba_aoss"),
+    ("routeros", "mikrotik_routeros"),
+    ("mikrotik", "mikrotik_routeros"),
+    ("mikrotik-routeros", "mikrotik_routeros"),
+    ("vrp", "huawei_vrp"),
+    ("huawei-vrp", "huawei_vrp"),
+    ("f5", "f5_tmos"),
+    ("tmos", "f5_tmos"),
+    ("bigip", "f5_tmos"),
+    ("f5-tmos", "f5_tmos"),
+    ("f5-bigip", "f5_tmos"),
+    ("aireos", "cisco_aireos"),
+    ("ciscowlc", "cisco_aireos"),
+    ("cisco-aireos", "cisco_aireos"),
+    ("cisco-wlc", "cisco_aireos"),
 ];
 
 /// A device as read from a source, before mapping.
@@ -359,8 +386,8 @@ mod tests {
             Ok("arista_eos".into())
         );
         assert_eq!(
-            common.driver_for(&drivers, Some("panos")),
-            Err(Some("panos".into()))
+            common.driver_for(&drivers, Some("vyos")),
+            Err(Some("vyos".into()))
         );
         assert_eq!(common.driver_for(&drivers, None), Err(None));
 
@@ -378,15 +405,15 @@ mod tests {
                 raw(Some("ok"), Some("10.0.0.1"), Some("ios")),
                 raw(None, Some("10.0.0.2"), Some("ios")),
                 raw(Some("noip"), None, Some("ios")),
-                raw(Some("pa"), Some("10.0.0.3"), Some("panos")),
-                raw(Some("pa2"), Some("10.0.0.4"), Some("panos")),
+                raw(Some("pa"), Some("10.0.0.3"), Some("vyos")),
+                raw(Some("pa2"), Some("10.0.0.4"), Some("vyos")),
             ],
             &mut report,
         );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].device_group, "default");
         assert_eq!(report.skipped, 4);
-        assert_eq!(report.unmapped_platforms.get("panos"), Some(&2));
+        assert_eq!(report.unmapped_platforms.get("vyos"), Some(&2));
     }
 
     #[test]

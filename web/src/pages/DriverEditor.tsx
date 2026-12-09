@@ -506,8 +506,15 @@ function Reference() {
       "enable",
       "Enters privileged mode: if the prompt matches when, sends command and answers password_prompt.",
     ],
+    [
+      "login_answers",
+      "Questions shown before the first prompt (pattern), and the line to send in reply.",
+    ],
     ["pre_commands", "Run first; their output is not stored."],
-    ["commands", "Stored in order. Each may have its own cleanup rules."],
+    [
+      "commands",
+      "Stored in order. Each may have its own cleanup rules. changes_prompt: true for a command that switches mode; save: false keeps its output out.",
+    ],
     [
       "cleanup",
       "Rules for lines that change on every run. A rule without replace deletes the match.",

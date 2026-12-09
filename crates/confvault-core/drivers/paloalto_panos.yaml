@@ -1,0 +1,24 @@
+name: paloalto_panos
+description: Palo Alto Networks PAN-OS (firewalls and Panorama)
+# "admin@fw1>", "admin@fw1(active)>", "admin@fw1(active-primary)#".
+prompt: '^[\w.@-]{1,80}(?:\([\w-]+\))?[>#]\s?$'
+comment: '# '
+pager:
+  pattern: '^lines \d+-\d+'
+pre_commands:
+  - set cli pager off
+commands:
+  - cmd: show system info
+    cleanup:
+      - pattern: '^(?:uptime|time):'
+      # Content updates (applications, threats, antivirus ...) change daily.
+      - pattern: '^(?:app|av|threat|wildfire|wf-private|url-filtering|global-protect-datafile|global-protect-clientless-vpn|global-protect-client-package|device-dictionary)-(?:version|release-date):'
+  - cmd: show config running
+secrets:
+  # Brace format: "phash $5$...;" and "key -AQ==...;" (not containers: "key {").
+  - pattern: '^(\s*(?:phash|password|secret|key|private-key|passphrase|community|community-string|authpwd|privpwd|auth-password|priv-password|bind-password|api-key|shared-secret)) (?:"[^"]*"|[^\s{;]+)(;?)$'
+    replace: '$1 <removed>$2'
+  # Set format, if the CLI is switched to it.
+  - pattern: '^(set .*\b(?:phash|password|secret|key|private-key|passphrase|community|community-string|authpwd|privpwd|bind-password|api-key)) (?:"[^"]*"|\S+)$'
+    replace: '$1 <removed>'
+exit: exit

@@ -1,0 +1,25 @@
+name: huawei_vrp
+description: Huawei VRP (routers, switches, USG firewalls)
+# "<R1>", HA firewalls "HRP_M<FW1>".
+prompt: '^(?:HRP_[MS])?<[^<>\s]{1,64}>\s?$'
+comment: '! '
+login_answers:
+  - pattern: '(?i)change now\? ?\[Y/N\]:?\s*$'
+    send: N
+pager:
+  pattern: '^\s*---- More ----'
+pre_commands:
+  - screen-length 0 temporary
+commands:
+  - cmd: display version
+    cleanup:
+      - pattern: ' uptime is '
+  - cmd: display current-configuration
+    cleanup:
+      - pattern: '^!Last configuration was (?:updated|saved) at '
+secrets:
+  # The secret follows "cipher", "irreversible-cipher", "simple" or "plain"
+  # after a password-like keyword (not "ssh server cipher aes256_ctr").
+  - pattern: '\b((?:password|shared-key|pre-shared-key|authentication-key|authentication-mode|privacy-mode|community|key)\b.*? (?:irreversible-cipher|cipher|simple|plain)) \S+'
+    replace: '$1 <removed>'
+exit: quit

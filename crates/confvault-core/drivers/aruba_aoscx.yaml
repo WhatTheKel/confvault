@@ -1,0 +1,22 @@
+name: aruba_aoscx
+description: Aruba / HPE AOS-CX switches (CX 4100i to 10000)
+prompt: '^[\w.@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*-- MORE --'
+pre_commands:
+  - no page
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '(?i)^\s*(?:system )?up ?time'
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^Current configuration:$'
+secrets:
+  # "password ciphertext AQBa...", "key ciphertext ...", "auth-pass plaintext ...".
+  - pattern: '\b(ciphertext|plaintext) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+exit: exit

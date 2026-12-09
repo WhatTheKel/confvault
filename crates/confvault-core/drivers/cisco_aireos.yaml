@@ -1,0 +1,26 @@
+name: cisco_aireos
+description: Cisco AireOS wireless controllers (2500, 5500, 8500, vWLC)
+# "(Cisco Controller) >"; logs in again on the terminal after SSH.
+prompt: '^\([\w .@-]{1,64}\) >\s?$'
+comment: '# '
+pager:
+  pattern: '(?i)(?:--More--|press enter to continue)'
+  send: "\n"
+pre_commands:
+  - config paging disable
+commands:
+  - cmd: show sysinfo
+    cleanup:
+      - pattern: '^System Up Time\.'
+      - pattern: '^(?:Number of Active Clients|Memory Current Usage|Memory Average Usage|CPU Current Usage|CPU Average Usage|Internal Temperature|External Temperature|Fan Status)\.'
+  - show run-config commands
+secrets:
+  - pattern: '^(config (?:radius|tacacs) \w+ add \d+ \S+ \d+ (?:ascii|hex)) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(config snmp community create) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(config mgmtuser add \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(config wlan security wpa akm psk set-key (?:ascii|hex)) \S+'
+    replace: '$1 <removed>'
+exit: logout

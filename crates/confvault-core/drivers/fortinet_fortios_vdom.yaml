@@ -1,0 +1,28 @@
+name: fortinet_fortios_vdom
+description: Fortinet FortiOS (FortiGate with multiple VDOMs, all VDOMs)
+# "FGT1 #", "FGT1 (global) #", "FGT1 (root) #".
+prompt: '^[\w.@()/:-]{1,64}(?: \([\w.-]+\))? [#$]\s?$'
+comment: '# '
+pager:
+  pattern: '^\s*--More--\s*$'
+commands:
+  - cmd: config global
+    changes_prompt: true
+    save: false
+  - cmd: get system status
+    cleanup:
+      - pattern: '^System time:'
+      - pattern: '^(Uptime|Last reboot)'
+  - cmd: end
+    changes_prompt: true
+    save: false
+  # At the top level, "show" prints the global settings and every VDOM.
+  - cmd: show
+    cleanup:
+      - pattern: '^#conf_file_ver='
+secrets:
+  - pattern: '^(\s*set \S*(?:password|passwd|psksecret|secret|passphrase|key)\S* ENC) \S+'
+    replace: '$1 <removed>'
+  - pattern: '(?s)(set private-key ")-----BEGIN.*?-----END [A-Z ]+-----(")'
+    replace: '$1<removed>$2'
+exit: exit

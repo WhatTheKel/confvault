@@ -47,6 +47,10 @@ struct DriverSpec {
     pager: Option<PagerSpec>,
     #[serde(default)]
     enable: Option<EnableSpec>,
+    /// Questions a device may ask before its first prompt, and the line to
+    /// answer with (e.g. "Press any key to continue").
+    #[serde(default)]
+    login_answers: Vec<AnswerSpec>,
     /// Commands run first to set up the session; their output is discarded.
     #[serde(default)]
     pre_commands: Vec<String>,
@@ -79,12 +83,25 @@ fn default_pager_send() -> String {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct AnswerSpec {
+    pattern: String,
+    /// Sent followed by a newline; empty means just press Enter.
+    #[serde(default)]
+    send: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EnableSpec {
     /// Prompt regex meaning "not yet privileged".
     when: String,
     #[serde(default = "default_enable_command")]
     command: String,
     password_prompt: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_enable_command() -> String {
@@ -99,6 +116,13 @@ enum CommandSpec {
         cmd: String,
         #[serde(default)]
         cleanup: Vec<RuleSpec>,
+        /// The command switches mode and the prompt changes (e.g.
+        /// `config global`): wait for any prompt and use it from then on.
+        #[serde(default)]
+        changes_prompt: bool,
+        /// Keep the output in the snapshot (false for mode switches).
+        #[serde(default = "default_true")]
+        save: bool,
     },
 }
 
@@ -151,9 +175,17 @@ pub struct Enable {
 }
 
 #[derive(Debug)]
+pub struct Answer {
+    pub pattern: Regex,
+    pub send: String,
+}
+
+#[derive(Debug)]
 pub struct Command {
     pub cmd: String,
     pub cleanup: Vec<Rule>,
+    pub changes_prompt: bool,
+    pub save: bool,
 }
 
 #[derive(Debug)]
@@ -164,6 +196,7 @@ pub struct Driver {
     pub comment: String,
     pub pager: Option<Pager>,
     pub enable: Option<Enable>,
+    pub login_answers: Vec<Answer>,
     pub pre_commands: Vec<String>,
     pub commands: Vec<Command>,
     pub cleanup: Vec<Rule>,
@@ -226,11 +259,34 @@ impl Driver {
                 CommandSpec::Plain(cmd) => Ok(Command {
                     cmd,
                     cleanup: vec![],
+                    changes_prompt: false,
+                    save: true,
                 }),
-                CommandSpec::Full { cmd, cleanup } => Ok(Command {
+                CommandSpec::Full {
+                    cmd,
+                    cleanup,
+                    changes_prompt,
+                    save,
+                } => Ok(Command {
                     cleanup: rules(&format!("commands[{i}].cleanup"), cleanup)?,
                     cmd,
+                    changes_prompt,
+                    save,
                 }),
+            })
+            .collect::<Result<Vec<_>, DriverError>>()?;
+        if !commands.iter().any(|c| c.save) {
+            return Err(invalid("at least one command must have save: true"));
+        }
+        let login_answers = spec
+            .login_answers
+            .into_iter()
+            .enumerate()
+            .map(|(i, a)| {
+                Ok(Answer {
+                    pattern: re(&format!("login_answers[{i}].pattern"), &a.pattern)?,
+                    send: a.send,
+                })
             })
             .collect::<Result<Vec<_>, DriverError>>()?;
 
@@ -260,6 +316,7 @@ impl Driver {
             name: spec.name,
             description: spec.description,
             comment: spec.comment,
+            login_answers,
             pre_commands: spec.pre_commands,
             commands,
             exit: spec.exit,
@@ -291,6 +348,37 @@ const BUILTIN: &[(&str, &str)] = &[
     (
         "cisco_iosxr.yaml",
         include_str!("../drivers/cisco_iosxr.yaml"),
+    ),    (
+        "paloalto_panos.yaml",
+        include_str!("../drivers/paloalto_panos.yaml"),
+    ),
+    (
+        "aruba_aoscx.yaml",
+        include_str!("../drivers/aruba_aoscx.yaml"),
+    ),
+    (
+        "aruba_aoss.yaml",
+        include_str!("../drivers/aruba_aoss.yaml"),
+    ),
+    (
+        "fortinet_fortios_vdom.yaml",
+        include_str!("../drivers/fortinet_fortios_vdom.yaml"),
+    ),
+    (
+        "mikrotik_routeros.yaml",
+        include_str!("../drivers/mikrotik_routeros.yaml"),
+    ),
+    (
+        "huawei_vrp.yaml",
+        include_str!("../drivers/huawei_vrp.yaml"),
+    ),
+    (
+        "f5_tmos.yaml",
+        include_str!("../drivers/f5_tmos.yaml"),
+    ),
+    (
+        "cisco_aireos.yaml",
+        include_str!("../drivers/cisco_aireos.yaml"),
     ),
 ];
 
@@ -473,6 +561,43 @@ mod tests {
     fn builtin_drivers_compile() {
         let d = Drivers::builtin().unwrap();
         assert_eq!(d.iter().count(), BUILTIN.len());
+    }
+
+    /// Typical config lines per driver: the secret goes, the rest stays.
+    #[test]
+    fn builtin_drivers_mask_secrets() {
+        let drivers = Drivers::builtin().unwrap();
+        let cases: &[(&str, &str, &str)] = &[
+            ("paloalto_panos", "        phash $5$abc$def;", "        phash <removed>;"),
+            ("paloalto_panos", "    key -AQ==Zm9vYmFy;", "    key <removed>;"),
+            ("paloalto_panos", "  pre-shared-key {", "  pre-shared-key {"),
+            ("paloalto_panos", "set mgt-config users admin phash $5$abc", "set mgt-config users admin phash <removed>"),
+            ("paloalto_panos", "    community-string public;", "    community-string <removed>;"),
+            ("aruba_aoscx", "user admin group administrators password ciphertext AQBapX9", "user admin group administrators password ciphertext <removed>"),
+            ("aruba_aoscx", "radius-server host 10.0.0.9 key ciphertext AQBa vrf mgmt", "radius-server host 10.0.0.9 key ciphertext <removed> vrf mgmt"),
+            ("aruba_aoscx", "snmp-server community s3cret", "snmp-server community <removed>"),
+            ("aruba_aoss", "tacacs-server host 10.0.0.9 key \"Tac Key\"", "tacacs-server host 10.0.0.9 key <removed>"),
+            ("aruba_aoss", "snmpv3 user \"u1\" auth sha \"AuthPw\" priv aes \"PrivPw\"", "snmpv3 user \"u1\" auth sha <removed> priv aes <removed>"),
+            ("mikrotik_routeros", "/user add name=bk password=Secret1 group=read", "/user add name=bk password=<removed> group=read"),
+            ("mikrotik_routeros", "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=\"Wifi Pw\"", "/interface wireless security-profiles set [ find default=yes ] wpa2-pre-shared-key=<removed>"),
+            ("mikrotik_routeros", "/ip address add address=10.0.0.1/24 interface=ether1", "/ip address add address=10.0.0.1/24 interface=ether1"),
+            ("huawei_vrp", " local-user admin password irreversible-cipher $1c$abc$", " local-user admin password irreversible-cipher <removed>"),
+            ("huawei_vrp", "snmp-agent community read cipher %^%#abc%^%#", "snmp-agent community read cipher <removed>"),
+            ("huawei_vrp", " peer 10.0.0.2 password cipher %^%#xyz%^%#", " peer 10.0.0.2 password cipher <removed>"),
+            ("huawei_vrp", "ssh server cipher aes256_ctr aes128_ctr", "ssh server cipher aes256_ctr aes128_ctr"),
+            ("f5_tmos", "    encrypted-password $6$salt$hash", "    encrypted-password <removed>"),
+            ("f5_tmos", "    secret $M$abc==", "    secret <removed>"),
+            ("f5_tmos", "    key /Common/default.key", "    key /Common/default.key"),
+            ("cisco_aireos", "config radius auth add 1 10.0.0.9 1812 ascii RadKey", "config radius auth add 1 10.0.0.9 1812 ascii <removed>"),
+            ("cisco_aireos", "config snmp community create private", "config snmp community create <removed>"),
+            ("cisco_aireos", "config wlan security wpa akm psk set-key ascii WifiPw 3", "config wlan security wpa akm psk set-key ascii <removed> 3"),
+            ("fortinet_fortios_vdom", "        set psksecret ENC abc123", "        set psksecret ENC <removed>"),
+        ];
+        for (name, input, want) in cases {
+            let d = drivers.get(name).unwrap_or_else(|| panic!("no driver {name}"));
+            let got = d.secrets.iter().fold(input.to_string(), |t, r| r.apply(&t));
+            assert_eq!(&got, want, "{name}");
+        }
     }
 
     #[test]

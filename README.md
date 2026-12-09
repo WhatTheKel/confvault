@@ -3,7 +3,7 @@
 Network device configuration backup, written in Rust.
 
 Status: **phase 12**. Working:
-- **Backups:** SSH/Telnet transports, a declarative driver engine with 7 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, Juniper Junos, Arista EOS, Fortinet FortiOS), and drivers you write or customize in the GUI or API.
+- **Backups:** SSH/Telnet transports, a declarative driver engine with 15 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, AireOS WLC; Juniper Junos; Arista EOS; Fortinet FortiOS with or without VDOMs; Palo Alto PAN-OS; Aruba AOS-CX and AOS-S/ProCurve; MikroTik RouterOS; Huawei VRP; F5 BIG-IP), and drivers you write or customize in the GUI or API.
 - **Storage:** PostgreSQL with deduplicated version history and diffs, encrypted credentials and SSH host-key pinning.
 - **Retention:** limits on version age and count, and cleanup of retired devices, set in the GUI.
 - **Git export:** every change as a commit in a Git repository, pushed over SSH (post-quantum key exchange) or HTTPS.
@@ -584,9 +584,15 @@ enable:                       # optional: privilege escalation
   when: '>\s?$'               # prompt meaning "not privileged yet"
   command: enable
   password_prompt: '^[Pp]assword:\s?$'
+login_answers:                # optional: questions before the first prompt
+  - pattern: '(?i)press any key to continue'
+    send: ''                  # a line to send; empty = just Enter
 pre_commands: [terminal length 0]      # output discarded
 commands:
   - show version
+  - cmd: config global                 # a mode switch:
+    changes_prompt: true               #   wait for any prompt, use it from now on
+    save: false                        #   and keep its output out of the snapshot
   - cmd: show running-config
     cleanup:                           # rules for this command's output only
       - pattern: '^! Last configuration change'   # no replace = drop the line
@@ -610,7 +616,11 @@ backreferences are not supported.
 - Login throttling is per username, so repeated wrong passwords can lock a user out for 15 minutes. SSO logins are not affected.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
 - `confvault drivers` and the one-off `run` mode see only built-in and file drivers, not those saved in the database.
-- FortiOS driver assumes non-VDOM mode; Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
+- `fortinet_fortios` is for FortiGates without VDOMs; use `fortinet_fortios_vdom` for multi-VDOM ones. The Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
+- MikroTik: put `+ct` after the username in the credential set (e.g. `backup+ct`) to turn off colours and terminal detection.
+- Aruba AOS-S: the backup account should log in as manager; an enable step that asks for a username is not supported.
+- F5 BIG-IP: the driver sets the backup user's tmsh preference `pager disabled display-threshold 0`. `show running-config` covers the partition the user starts in.
+- Cisco AireOS: some controllers ask for the username again after SSH login; the driver answers that from the credential set.
 
 ## Development
 

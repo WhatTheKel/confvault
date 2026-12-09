@@ -1,0 +1,35 @@
+name: aruba_aoss
+description: Aruba / HPE AOS-S and ProCurve switches (2530, 2930, 3810, 5400)
+# The default hostname may contain spaces ("HP 2530-24G").
+prompt: '^[\w .@()/:-]{1,64}[#>]\s?$'
+comment: '; '
+login_answers:
+  - pattern: '(?i)press any key to continue'
+pager:
+  pattern: '^\s*-- MORE --'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - no page
+  - terminal width 1920
+commands:
+  - show version
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^Running configuration:$'
+secrets:
+  - pattern: '^(password (?:manager|operator)(?: user-name \S+)? \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  - pattern: '^(snmpv3 user .*?\bauth \S+) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  - pattern: '^(snmpv3 user .*?\bpriv(?: \S+)?) (?:"[^"]*"|\S+)$'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:radius|tacacs)-server .*\b(?:key|encrypted-key)) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:key|encrypted-key|password)) (?:"[^"]*"|\S+)$'
+    replace: '$1 <removed>'
+exit: logout

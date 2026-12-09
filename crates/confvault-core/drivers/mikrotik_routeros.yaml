@@ -1,0 +1,24 @@
+name: mikrotik_routeros
+description: MikroTik RouterOS 6 and 7 (log in as "user+ct" for plain output)
+# "[admin@MikroTik] > ", "[admin@MikroTik] /ip address> ".
+prompt: '^\[[\w.@ -]{1,80}\] (?:/[\w/ -]* ?)?>\s?$'
+comment: '# '
+login_answers:
+  - pattern: '(?i)do you want to see the software license\? \[Y/n\]:?\s*$'
+    send: n
+pager:
+  pattern: '-- \[Q quit\|D dump\|'
+  send: D
+commands:
+  - cmd: /system resource print
+    cleanup:
+      - pattern: '^\s*(?:uptime|free-memory|cpu-load|free-hdd-space|write-sect-since-reboot|write-sect-total|bad-blocks):'
+  - cmd: /export terse
+    cleanup:
+      # "# 2026-12-09 10:00:00 by RouterOS 7.16" (the version is in the section above).
+      - pattern: '^# .* by RouterOS '
+secrets:
+  # RouterOS 7 hides these unless asked; RouterOS 6 shows them.
+  - pattern: '\b((?:password|secret|[\w-]*pre-shared-key|passphrase|authentication-key|private-key|psk|auth-password|priv-password|wpa2?-pre-shared-key)=)(?:"[^"]*"|\S+)'
+    replace: '$1<removed>'
+exit: /quit
