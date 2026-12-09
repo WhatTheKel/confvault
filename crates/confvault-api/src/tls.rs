@@ -266,6 +266,14 @@ pub async fn serve(
         let watcher = graceful.watcher();
         let mut stopping = stopping.clone();
         tokio::spawn(async move {
+            // Every TLS connection starts with a handshake record (0x16).
+            // Anything else is a browser speaking plain HTTP: redirect it.
+            let mut first = [0u8; 1];
+            match tokio::time::timeout(Duration::from_secs(10), tcp.peek(&mut first)).await {
+                Ok(Ok(1)) if first[0] != 0x16 => return redirect_to_https(tcp).await,
+                Ok(Ok(1)) => {}
+                _ => return,
+            }
             let handshake = tokio::time::timeout(Duration::from_secs(10), acceptor.accept(tcp));
             let tls = tokio::select! {
                 r = handshake => match r {
@@ -322,9 +330,68 @@ pub async fn serve(
     Ok(())
 }
 
+/// Answer a plain-HTTP request on the HTTPS port with a redirect to the same
+/// host and path over `https://`.
+async fn redirect_to_https(mut tcp: tokio::net::TcpStream) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut buf = Vec::with_capacity(1024);
+    let read_head = async {
+        let mut chunk = [0u8; 1024];
+        while buf.len() < 8192 && !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match tcp.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(5), read_head).await.is_err() {
+        return;
+    }
+    let res = match https_location(&String::from_utf8_lossy(&buf)) {
+        Some(loc) => format!(
+            "HTTP/1.1 301 Moved Permanently\r\nlocation: {loc}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        ),
+        None => "HTTP/1.1 400 Bad Request\r\ncontent-type: text/plain\r\ncontent-length: 25\r\nconnection: close\r\n\r\nThis server needs HTTPS.\n".into(),
+    };
+    let _ = tcp.write_all(res.as_bytes()).await;
+    let _ = tcp.shutdown().await;
+}
+
+/// `https://{Host}{path}` from a request head, if both look sane.
+fn https_location(head: &str) -> Option<String> {
+    let mut lines = head.split("\r\n");
+    let path = lines.next()?.split(' ').nth(1)?;
+    let host = lines
+        .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("host")))?
+        .1
+        .trim();
+    let host_ok = !host.is_empty()
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+    let path_ok = path.starts_with('/')
+        && !path.starts_with("//")
+        && path.bytes().all(|b| b.is_ascii_graphic());
+    host_ok.then(|| format!("https://{host}{}", if path_ok { path } else { "/" }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_http_redirect_target() {
+        let req = |line: &str, host: &str| format!("{line}\r\nHost: {host}\r\n\r\n");
+        assert_eq!(
+            https_location(&req("GET /devices?q=a HTTP/1.1", "10.1.2.3:8081")).as_deref(),
+            Some("https://10.1.2.3:8081/devices?q=a")
+        );
+        // Odd paths fall back to the root; a bad or missing Host gives up.
+        assert_eq!(
+            https_location(&req("GET //evil.example HTTP/1.1", "cv")).as_deref(),
+            Some("https://cv/")
+        );
+        assert_eq!(https_location(&req("GET / HTTP/1.1", "a b")), None);
+        assert_eq!(https_location("GET / HTTP/1.1\r\n\r\n"), None);
+    }
 
     #[test]
     fn names_from_public_url() {
