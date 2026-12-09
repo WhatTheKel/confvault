@@ -12,7 +12,7 @@ pager:
 commands:
   - cmd: /system resource print
     cleanup:
-      - pattern: '^\s*(?:uptime|free-memory|cpu-load|free-hdd-space|write-sect-since-reboot|write-sect-total|bad-blocks):'
+      - pattern: '^\s*(?:uptime|free-memory|cpu-load|cpu-frequency|free-hdd-space|write-sect-since-reboot|write-sect-total|bad-blocks):'
   - cmd: /export terse
     cleanup:
       # "# 2026-12-09 10:00:00 by RouterOS 7.16" (the version is in the section above).

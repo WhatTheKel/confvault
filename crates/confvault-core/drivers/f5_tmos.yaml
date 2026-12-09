@@ -16,6 +16,10 @@ commands:
   - show sys version
   - show running-config
 secrets:
-  - pattern: '^(\s*(?:encrypted-password|password|passphrase|secret|community-name|auth-password|auth-password-encrypted|privacy-password|privacy-password-encrypted|bind-pw|shared-secret)) \S+'
+  # Any field named like a secret (encrypted-password, preshared-key-encrypted,
+  # privacy-password ...) with a single value; not containers ("... {").
+  - pattern: '^(\s*[\w-]*(?:password|passphrase|secret|preshared-key)[\w-]*) (?:"[^"]*"|[^\s{]+)$'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:community-name|bind-pw)) \S+'
     replace: '$1 <removed>'
 exit: quit

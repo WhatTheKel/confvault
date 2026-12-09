@@ -276,13 +276,23 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("device {hostname:?}")))
     }
 
-    /// Schedule a device for immediate backup.
+    /// Schedule a device for immediate backup. A paused device is refused
+    /// rather than silently left alone (workers skip paused devices).
     pub async fn trigger(&self, hostname: &str) -> Result<()> {
-        self.update_one(
-            "UPDATE devices SET next_run_at = now() WHERE hostname = $1",
-            hostname,
+        let enabled: Option<bool> = sqlx::query_scalar(
+            "UPDATE devices SET next_run_at = CASE WHEN enabled THEN now() ELSE next_run_at END
+             WHERE hostname = $1 RETURNING enabled",
         )
-        .await
+        .bind(hostname)
+        .fetch_optional(&self.pool)
+        .await?;
+        match enabled {
+            None => Err(StoreError::NotFound(format!("device {hostname:?}"))),
+            Some(false) => Err(StoreError::Conflict(format!(
+                "device {hostname:?} is paused; resume it to back it up"
+            ))),
+            Some(true) => Ok(()),
+        }
     }
 
     /// Forget the trusted SSH host key, e.g. after replacing a device.

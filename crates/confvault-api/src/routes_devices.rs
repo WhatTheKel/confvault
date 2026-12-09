@@ -269,7 +269,7 @@ async fn delete_device(
 }
 
 /// Back up a device as soon as a worker is free.
-#[utoipa::path(post, path = "/devices/{hostname}/backup", tag = "devices", responses((status = 202), (status = 404, body = ErrorBody)))]
+#[utoipa::path(post, path = "/devices/{hostname}/backup", tag = "devices", responses((status = 202), (status = 404, body = ErrorBody), (status = 409, description = "The device is paused", body = ErrorBody)))]
 async fn trigger_backup(
     State(s): State<AppState>,
     p: Principal,

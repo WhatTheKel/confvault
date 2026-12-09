@@ -13,6 +13,8 @@ commands:
     cleanup:
       - pattern: '^System time:'
       - pattern: '^(Uptime|Last reboot)'
+      # Security-service databases (Virus-DB, IPS-DB, APP-DB ...) update daily.
+      - pattern: '^[^:]*(?:DB\b|Database|AI/ML Model|IoT-Detect|Security Rating)[^:]*:'
   - cmd: end
     changes_prompt: true
     save: false

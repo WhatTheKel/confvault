@@ -886,6 +886,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The device is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }

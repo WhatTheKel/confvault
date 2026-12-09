@@ -588,6 +588,10 @@ mod tests {
             ("f5_tmos", "    encrypted-password $6$salt$hash", "    encrypted-password <removed>"),
             ("f5_tmos", "    secret $M$abc==", "    secret <removed>"),
             ("f5_tmos", "    key /Common/default.key", "    key /Common/default.key"),
+            ("f5_tmos", "        preshared-key-encrypted $M$abc==", "        preshared-key-encrypted <removed>"),
+            ("f5_tmos", "    admin-encrypted-password \"$M$x\"", "    admin-encrypted-password <removed>"),
+            ("f5_tmos", "    password-policy {", "    password-policy {"),
+            ("f5_tmos", "    community-name public", "    community-name <removed>"),
             ("cisco_aireos", "config radius auth add 1 10.0.0.9 1812 ascii RadKey", "config radius auth add 1 10.0.0.9 1812 ascii <removed>"),
             ("cisco_aireos", "config snmp community create private", "config snmp community create <removed>"),
             ("cisco_aireos", "config wlan security wpa akm psk set-key ascii WifiPw 3", "config wlan security wpa akm psk set-key ascii <removed> 3"),
@@ -597,6 +601,41 @@ mod tests {
             let d = drivers.get(name).unwrap_or_else(|| panic!("no driver {name}"));
             let got = d.secrets.iter().fold(input.to_string(), |t, r| r.apply(&t));
             assert_eq!(&got, want, "{name}");
+        }
+    }
+
+    /// FortiGate signature databases update daily; they must not count as
+    /// a configuration change. Versions and identity stay.
+    #[test]
+    fn fortios_status_drops_daily_database_versions() {
+        let status = "Version: FortiGate-100F v7.2.8,build1639,240313 (GA.M)\n\
+Firmware Signature: certified\n\
+Virus-DB: 92.08722(2026-12-09 01:30)\n\
+Extended DB: 92.08721(2026-12-09 01:29)\n\
+AV AI/ML Model: 2.17146(2026-12-08 22:53)\n\
+IPS-DB: 28.00971(2026-12-08 01:00)\n\
+IPS-ETDB: 0.00000(2001-01-01 00:00)\n\
+APP-DB: 28.00971(2026-12-08 01:00)\n\
+INDUSTRIAL-DB: 28.00971(2026-12-08 01:00)\n\
+IPS Malicious URL Database: 5.00187(2026-12-09 00:44)\n\
+IoT-Detect: 28.00968(2026-12-07 23:57)\n\
+Security Rating Version: 1.00078(2026-12-01 10:00)\n\
+Serial-Number: FG100FTK00000000\n\
+Hostname: FGT1\n\
+Virtual domain configuration: multiple\n\
+Current HA mode: a-p, master\n";
+        let want = "Version: FortiGate-100F v7.2.8,build1639,240313 (GA.M)\n\
+Firmware Signature: certified\n\
+Serial-Number: FG100FTK00000000\n\
+Hostname: FGT1\n\
+Virtual domain configuration: multiple\n\
+Current HA mode: a-p, master\n";
+        let drivers = Drivers::builtin().unwrap();
+        for name in ["fortinet_fortios", "fortinet_fortios_vdom"] {
+            let d = drivers.get(name).unwrap();
+            let c = d.commands.iter().find(|c| c.cmd == "get system status").unwrap();
+            let got = c.cleanup.iter().fold(status.to_string(), |t, r| r.apply(&t));
+            assert_eq!(got, want, "{name}");
         }
     }
 
