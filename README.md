@@ -652,3 +652,7 @@ cargo run -q -- openapi > web/openapi.json && (cd web && npm run gen:api)
 
 Without `web/dist` the binary still builds; `/` then explains how to build
 the GUI. The Docker image always builds it.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
