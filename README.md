@@ -66,7 +66,7 @@ You need Docker with the Compose plugin.
 **1. Get the code and build the image**
 
 ```sh
-git clone <repository-url> confvault
+git clone https://github.com/WhatTheKel/confvault.git
 cd confvault
 docker compose build
 ```
