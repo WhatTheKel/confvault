@@ -1,0 +1,90 @@
+# Confvault with PostgreSQL.
+#   cp .env.example .env   # then fill in the values
+#   docker compose up -d
+#   docker compose up -d --scale worker=3   # more workers share the same queue
+#
+# Portable: all state lives in this folder, next to this file:
+#   .env            settings and the master key
+#   data/postgres/  database (devices, credentials, config history)
+#   data/drivers/   your own driver YAML files
+#   data/sources/   CSV/YAML files for file inventory sources
+#   data/tls/       HTTPS certificate and key (cert.pem, key.pem), if used
+#   data/git/       Git export repository (a cache: rebuilt from the database)
+# To move: `docker compose down`, copy the whole folder, `docker compose up -d`.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: confvault
+      POSTGRES_DB: confvault
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "confvault"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    image: confvault:latest
+    command: ["serve"]
+    ports:
+      - "${CONFVAULT_BIND:-127.0.0.1}:${CONFVAULT_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://confvault:${POSTGRES_PASSWORD}@postgres:5432/confvault
+      CONFVAULT_MASTER_KEY: ${CONFVAULT_MASTER_KEY:?set CONFVAULT_MASTER_KEY in .env (generate with confvault keygen)}
+      CONFVAULT_PUBLIC_URL: ${CONFVAULT_PUBLIC_URL:-}
+      CONFVAULT_TRUST_PROXY: ${CONFVAULT_TRUST_PROXY:-false}
+      CONFVAULT_ADMIN_PASSWORD: ${CONFVAULT_ADMIN_PASSWORD:-}
+      CONFVAULT_OIDC_ISSUER: ${CONFVAULT_OIDC_ISSUER:-}
+      CONFVAULT_OIDC_CLIENT_ID: ${CONFVAULT_OIDC_CLIENT_ID:-}
+      CONFVAULT_OIDC_CLIENT_SECRET: ${CONFVAULT_OIDC_CLIENT_SECRET:-}
+      CONFVAULT_OIDC_SCOPES: ${CONFVAULT_OIDC_SCOPES:-profile email}
+      CONFVAULT_OIDC_GROUPS_CLAIM: ${CONFVAULT_OIDC_GROUPS_CLAIM:-groups}
+      CONFVAULT_OIDC_NAME: ${CONFVAULT_OIDC_NAME:-Single sign-on}
+      CONFVAULT_DRIVERS_DIR: /data/drivers
+      CONFVAULT_SOURCES_DIR: /data/sources
+      # Built-in HTTPS (see .env.example): your own cert, or a self-signed one.
+      CONFVAULT_TLS_CERT: ${CONFVAULT_TLS_CERT:-}
+      CONFVAULT_TLS_KEY: ${CONFVAULT_TLS_KEY:-}
+      CONFVAULT_TLS_SELF_SIGNED: ${CONFVAULT_TLS_SELF_SIGNED:-false}
+      CONFVAULT_TLS_DIR: /data/tls
+      CONFVAULT_TLS_PQ: ${CONFVAULT_TLS_PQ:-prefer}
+      # Git export (turned on in Settings > Git export).
+      CONFVAULT_GIT_DIR: /data/git
+      GIT_SSL_CAINFO: ${GIT_SSL_CAINFO:-}
+      RUST_LOG: ${RUST_LOG:-info,russh=warn,sqlx=warn}
+    volumes:
+      - ./data/drivers:/data/drivers:ro
+      - ./data/sources:/data/sources:ro
+      - ./data/tls:/data/tls
+      - ./data/git:/data/git
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build: .
+    image: confvault:latest
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgres://confvault:${POSTGRES_PASSWORD}@postgres:5432/confvault
+      CONFVAULT_MASTER_KEY: ${CONFVAULT_MASTER_KEY:?set CONFVAULT_MASTER_KEY in .env (generate with confvault keygen)}
+      CONFVAULT_INTERVAL: ${CONFVAULT_INTERVAL:-3600}
+      CONFVAULT_CONCURRENCY: ${CONFVAULT_CONCURRENCY:-200}
+      RUST_LOG: ${RUST_LOG:-info,russh=warn,sqlx=warn}
+      CONFVAULT_DRIVERS_DIR: /data/drivers
+      CONFVAULT_SOURCES_DIR: /data/sources
+    volumes:
+      - ./data/drivers:/data/drivers:ro
+      - ./data/sources:/data/sources:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Let in-flight backups finish on `docker compose stop` (device timeout + margin).
+    stop_grace_period: 330s
+    restart: unless-stopped

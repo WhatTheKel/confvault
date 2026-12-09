@@ -1,0 +1,22 @@
+//! Transports that give Confvault an interactive CLI byte stream.
+
+pub mod fetch;
+pub mod ssh;
+pub mod telnet;
+
+#[derive(Debug, thiserror::Error)]
+pub enum TransportError {
+    #[error("connect timed out")]
+    ConnectTimeout,
+    #[error(
+        "SSH host key changed (possible man-in-the-middle, or the device was replaced): \
+         trusted {expected:?}, got {got:?}. If expected, reset it with `confvault device reset-hostkey`"
+    )]
+    HostKeyChanged { expected: String, got: String },
+    #[error("authentication rejected for user {0:?}")]
+    AuthRejected(String),
+    #[error("ssh: {0}")]
+    Ssh(#[from] russh::Error),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}

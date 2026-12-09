@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "confvault.fullname" . }}-worker
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "confvault.selector" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations:
+        {{- include "confvault.checksums" . | nindent 8 }}
+        {{- with .Values.worker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "confvault.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        fsGroup: 65532
+      # In-flight backups get up to one device timeout to finish on SIGTERM.
+      terminationGracePeriodSeconds: {{ add (int .Values.worker.deviceTimeout) 30 }}
+      containers:
+        - name: worker
+          image: {{ include "confvault.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - worker
+            - --device-timeout={{ .Values.worker.deviceTimeout }}
+          ports:
+            - name: health
+              containerPort: 8081
+          env:
+            {{- include "confvault.secretEnv" . | nindent 12 }}
+            - name: CONFVAULT_CONCURRENCY
+              value: {{ .Values.worker.concurrency | quote }}
+            - name: CONFVAULT_INTERVAL
+              value: {{ .Values.worker.interval | quote }}
+            - name: CONFVAULT_HEALTH_LISTEN
+              value: "0.0.0.0:8081"
+            {{- include "confvault.env" . | nindent 12 }}
+          # Fails only if the backup loop stalls; database outages do not
+          # restart workers (they keep retrying).
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- include "confvault.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            {{- include "confvault.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "confvault.volumes" . | nindent 8 }}
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,34 @@
+name: arista_eos
+description: Arista EOS
+prompt: '^[\w.@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*--More--\s*$'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - terminal length 0
+  - terminal width 32767
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '^Uptime:'
+      - pattern: '^Free memory:'
+  - show inventory
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^! Time:'
+secrets:
+  - pattern: '^(enable (?:secret|password)(?: \S+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(username \S+ .*\bsecret(?: \S+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:tacacs|radius)-server .*\bkey(?: \d+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*neighbor \S+ password(?: \d+)?) \S+'
+    replace: '$1 <removed>'
+exit: exit

@@ -1,0 +1,61 @@
+{{- if .Values.networkPolicy.enabled }}
+# API: reachable from the ingress controller and from this namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "confvault.fullname" . }}-api
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.ingressNamespaceSelector | nindent 14 }}
+        - podSelector: {}
+      ports:
+        - port: 8080
+---
+# Workers accept no connections except the kubelet's health probe.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "confvault.fullname" . }}-worker
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  policyTypes: [Ingress]
+  ingress: []
+{{- if .Values.postgresql.enabled }}
+---
+# The bundled database: only Confvault pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "confvault.fullname" . }}-postgresql
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: postgresql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "confvault.selector" . | nindent 14 }}
+      ports:
+        - port: 5432
+{{- end }}
+{{- end }}

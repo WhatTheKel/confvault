@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Confvault design tokens.
+ * One accent (cobalt). Status colours (ok / bad / warn) only for real state.
+ * Radius rule: controls (buttons, inputs, badges) use rounded-md (6px);
+ * containers (panels, dialogs, menus) use rounded-lg (10px). Nothing else.
+ */
+:root {
+  --bg: #f6f6f7;
+  --surface: #ffffff;
+  --surface-2: #f0f0f2;
+  --border: #e2e2e6;
+  --border-strong: #cfcfd5;
+  --fg: #18181b;
+  --muted: #5f5f68;
+  --faint: #85858e;
+  --accent: #2448c7;
+  --accent-hover: #1d3bab;
+  --accent-fg: #ffffff;
+  --accent-soft: #e9eefc;
+  --ok: #0d7149;
+  --ok-soft: #e3f3eb;
+  --bad: #b8283a;
+  --bad-soft: #fbe8ea;
+  --warn: #93530a;
+  --warn-soft: #fcf0dc;
+  --shadow: 0 1px 2px rgb(24 24 40 / 0.05), 0 8px 24px -12px rgb(24 24 40 / 0.18);
+}
+
+.dark {
+  --bg: #0e0e11;
+  --surface: #151519;
+  --surface-2: #1c1c21;
+  --border: #27272e;
+  --border-strong: #36363e;
+  --fg: #ececef;
+  --muted: #a3a3ad;
+  --faint: #76767f;
+  --accent: #7593ff;
+  --accent-hover: #93abff;
+  --accent-fg: #0b0e1a;
+  --accent-soft: #1a2244;
+  --ok: #52c48f;
+  --ok-soft: #11281d;
+  --bad: #f17a87;
+  --bad-soft: #301519;
+  --warn: #e7a957;
+  --warn-soft: #2c200e;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --shadow-panel: var(--shadow);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  @apply font-sans text-[13.5px] leading-5;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes cv-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--border) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: cv-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes cv-enter {
+  from { opacity: 0; transform: translateY(4px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+.animate-enter {
+  animation: cv-enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes cv-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-fade {
+  animation: cv-fade 160ms ease-out;
+}

@@ -1,0 +1,192 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "confvault.fullname" . }}-api
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        {{- include "confvault.selector" . | nindent 8 }}
+        app.kubernetes.io/component: api
+      annotations:
+        {{- include "confvault.checksums" . | nindent 8 }}
+        {{- with .Values.api.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "confvault.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: api
+          image: {{ include "confvault.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [serve]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            {{- include "confvault.secretEnv" . | nindent 12 }}
+            - name: CONFVAULT_LISTEN
+              value: "0.0.0.0:8080"
+            - name: CONFVAULT_PUBLIC_URL
+              value: {{ .Values.config.publicUrl | quote }}
+            - name: CONFVAULT_TRUST_PROXY
+              value: {{ .Values.config.trustProxy | quote }}
+            - name: CONFVAULT_SESSION_HOURS
+              value: {{ .Values.config.sessionHours | quote }}
+            - name: CONFVAULT_ADMIN_USERNAME
+              value: {{ .Values.admin.username | quote }}
+            {{- with .Values.config.oidc }}
+            {{- if .issuer }}
+            - name: CONFVAULT_OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: CONFVAULT_OIDC_CLIENT_ID
+              value: {{ .clientId | quote }}
+            - name: CONFVAULT_OIDC_SCOPES
+              value: {{ .scopes | quote }}
+            - name: CONFVAULT_OIDC_GROUPS_CLAIM
+              value: {{ .groupsClaim | quote }}
+            - name: CONFVAULT_OIDC_USERNAME_CLAIM
+              value: {{ .usernameClaim | quote }}
+            - name: CONFVAULT_OIDC_NAME
+              value: {{ .name | quote }}
+            {{- end }}
+            {{- end }}
+            - name: CONFVAULT_GIT_DIR
+              value: /data/git
+            {{- if .Values.gitExport.caConfigMap }}
+            - name: GIT_SSL_CAINFO
+              value: /git-ca/ca.crt
+            {{- end }}
+            {{- if .Values.tls.enabled }}
+            {{- if .Values.tls.secretName }}
+            - name: CONFVAULT_TLS_CERT
+              value: /tls/tls.crt
+            - name: CONFVAULT_TLS_KEY
+              value: /tls/tls.key
+            {{- else }}
+            - name: CONFVAULT_TLS_SELF_SIGNED
+              value: "true"
+            - name: CONFVAULT_TLS_DIR
+              value: /tls
+            {{- end }}
+            - name: CONFVAULT_TLS_PQ
+              value: {{ .Values.tls.pq | quote }}
+            {{- end }}
+            {{- include "confvault.env" . | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http{{ if .Values.tls.enabled }}, scheme: HTTPS{{ end }} }
+            periodSeconds: 2
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: http{{ if .Values.tls.enabled }}, scheme: HTTPS{{ end }} }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: http{{ if .Values.tls.enabled }}, scheme: HTTPS{{ end }} }
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- include "confvault.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            {{- include "confvault.volumeMounts" . | nindent 12 }}
+            - name: git
+              mountPath: /data/git
+            {{- if .Values.gitExport.caConfigMap }}
+            - name: git-ca
+              mountPath: /git-ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.tls.enabled }}
+            - name: tls
+              mountPath: /tls
+              readOnly: {{ ne .Values.tls.secretName "" }}
+            {{- end }}
+      volumes:
+        {{- include "confvault.volumes" . | nindent 8 }}
+        - name: git
+          emptyDir:
+            sizeLimit: {{ .Values.gitExport.sizeLimit }}
+        {{- if .Values.gitExport.caConfigMap }}
+        - name: git-ca
+          configMap:
+            name: {{ .Values.gitExport.caConfigMap }}
+        {{- end }}
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          {{- if .Values.tls.secretName }}
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+      {{- with .Values.api.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.api.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "confvault.fullname" . }}
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "confvault.selector" . | nindent 4 }}
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      {{- if .Values.tls.enabled }}
+      appProtocol: https
+      {{- end }}
+{{- if and .Values.api.pdb.enabled (gt (int .Values.api.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "confvault.fullname" . }}-api
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "confvault.selector" . | nindent 6 }}
+      app.kubernetes.io/component: api
+{{- end }}

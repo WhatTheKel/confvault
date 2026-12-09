@@ -1,0 +1,21 @@
+[package]
+name = "confvault-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+similar = "3.2.1"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "chrono", "macros", "derive", "tls-rustls-aws-lc-rs", "json"] }
+thiserror = "2.0.21"
+utoipa = { version = "6.0.0", features = ["chrono"] }
+zstd = "0.14.5"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

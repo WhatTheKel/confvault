@@ -1,0 +1,81 @@
+//! Device groups: live counts and the per-group concurrency limit.
+
+use crate::AppState;
+use crate::auth::Principal;
+use crate::error::{ApiError, ApiResult, ErrorBody};
+use axum::Json;
+use axum::extract::{Path, State};
+use confvault_store::DeviceGroup;
+use serde::Deserialize;
+use utoipa::ToSchema;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+pub fn router() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_groups))
+        .routes(routes!(set_group))
+}
+
+/// Groups the caller can read devices in, with device, running and waiting
+/// counts.
+#[utoipa::path(get, path = "/groups", tag = "devices", responses((status = 200, body = Vec<DeviceGroup>)))]
+async fn list_groups(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<DeviceGroup>>> {
+    p.require("devices:read")?;
+    let scope = p.groups_for("devices:read");
+    Ok(Json(s.store.device_groups(scope.as_deref()).await?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+struct GroupBody {
+    /// Most devices of the group backed up at the same time, across all
+    /// workers; `null` removes the limit.
+    max_concurrent: Option<i32>,
+}
+
+/// Set or remove a group's concurrency limit. The group need not have
+/// devices yet.
+#[utoipa::path(put, path = "/groups/{name}", tag = "devices", request_body = GroupBody,
+    responses((status = 200, body = DeviceGroup), (status = 400, body = ErrorBody)))]
+async fn set_group(
+    State(s): State<AppState>,
+    p: Principal,
+    Path(name): Path<String>,
+    Json(b): Json<GroupBody>,
+) -> ApiResult<Json<DeviceGroup>> {
+    p.require("settings:write")?;
+    if name.trim().is_empty() || name.len() > 200 {
+        return Err(ApiError::bad_request("invalid group name"));
+    }
+    if let Some(n) = b.max_concurrent
+        && !(1..=100_000).contains(&n)
+    {
+        return Err(ApiError::bad_request(
+            "max_concurrent must be between 1 and 100000",
+        ));
+    }
+    s.store
+        .set_group_limit(&name, b.max_concurrent, Some(&p.username))
+        .await?;
+    s.store
+        .audit(&p.audit(
+            "group.limit",
+            Some(name.clone()),
+            Some(serde_json::json!({ "max_concurrent": b.max_concurrent })),
+        ))
+        .await?;
+    let groups = s
+        .store
+        .device_groups(Some(std::slice::from_ref(&name)))
+        .await?;
+    Ok(Json(groups.into_iter().next().unwrap_or(DeviceGroup {
+        name,
+        devices: 0,
+        running: 0,
+        waiting: 0,
+        max_concurrent: None,
+        updated_at: None,
+        updated_by: None,
+    })))
+}

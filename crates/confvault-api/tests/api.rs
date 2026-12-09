@@ -1,0 +1,1208 @@
+//! End-to-end API tests against a real PostgreSQL (skipped without DATABASE_URL).
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use confvault_api::{ApiConfig, AppState, bootstrap_admin, router};
+use confvault_core::{Drivers, LiveDrivers};
+use confvault_store::{NewDevice, Store};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use tower::ServiceExt;
+
+const ADMIN_PW: &str = "admin-password-123";
+
+struct T {
+    app: Router,
+    store: Store,
+}
+
+#[derive(Clone, Copy)]
+enum Auth<'a> {
+    None,
+    Cookie(&'a str),
+    /// Cookie without the CSRF header.
+    CookieNoCsrf(&'a str),
+    Key(&'a str),
+}
+
+impl T {
+    async fn new() -> Option<T> {
+        let store = confvault_store::testing::store().await?;
+        bootstrap_admin(&store, "admin", ADMIN_PW).await.unwrap();
+        let cfg = ApiConfig {
+            public_url: None,
+            session_ttl: Duration::from_secs(3600),
+            trust_proxy: false,
+            oidc: None,
+            sources_dir: std::env::temp_dir(),
+            tls: false,
+            git_dir: None,
+        };
+        let state = AppState::new(
+            store.clone(),
+            Arc::new(LiveDrivers::new(Drivers::builtin().unwrap())),
+            cfg,
+        )
+        .unwrap();
+        Some(T {
+            app: router(state),
+            store,
+        })
+    }
+
+    async fn call(
+        &self,
+        method: &str,
+        uri: &str,
+        auth: Auth<'_>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value, Option<String>) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(format!("/api/v1{uri}"));
+        match auth {
+            Auth::None => {}
+            Auth::Cookie(c) => {
+                req = req
+                    .header(header::COOKIE, format!("confvault_session={c}"))
+                    .header("x-confvault-csrf", "1")
+            }
+            Auth::CookieNoCsrf(c) => {
+                req = req.header(header::COOKIE, format!("confvault_session={c}"))
+            }
+            Auth::Key(k) => req = req.header(header::AUTHORIZATION, format!("Bearer {k}")),
+        }
+        let req = match body {
+            Some(b) => req
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(b.to_string())),
+            None => req.body(Body::empty()),
+        }
+        .unwrap();
+        let res = self.app.clone().oneshot(req).await.unwrap();
+        let status = res.status();
+        let cookie = res
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find_map(|v| {
+                v.strip_prefix("confvault_session=")
+                    .map(|r| r.split(';').next().unwrap().to_string())
+            })
+            .filter(|v| !v.is_empty());
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        let json = serde_json::from_slice(&bytes)
+            .unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into()));
+        (status, json, cookie)
+    }
+
+    async fn login(&self, user: &str, pw: &str) -> String {
+        let (st, body, cookie) = self
+            .call(
+                "POST",
+                "/auth/login",
+                Auth::None,
+                Some(json!({"username": user, "password": pw})),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        cookie.expect("session cookie")
+    }
+
+    async fn device(&self, hostname: &str, group: &str) {
+        self.store
+            .upsert_device(&NewDevice {
+                hostname: hostname.into(),
+                host: "192.0.2.1".into(),
+                port: None,
+                transport: "ssh".into(),
+                driver: "cisco_ios".into(),
+                device_group: group.into(),
+                credential: None,
+                source: "local".into(),
+            })
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn login_session_csrf_and_me() {
+    let Some(t) = T::new().await else { return };
+    let (st, _, _) = t.call("GET", "/devices", Auth::None, None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/auth/login",
+            Auth::None,
+            Some(json!({"username": "admin", "password": "nope"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/auth/login",
+            Auth::None,
+            Some(json!({"username": "ghost", "password": "nope"})),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::UNAUTHORIZED,
+        "unknown users look the same as bad passwords"
+    );
+
+    let c = t.login("admin", ADMIN_PW).await;
+    let (st, me, _) = t.call("GET", "/auth/me", Auth::Cookie(&c), None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(me["user"]["username"], "admin");
+    assert!(
+        me["rights"]["permissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("users:manage"))
+    );
+    assert_eq!(
+        me["rights"]["groups"]["devices:read"],
+        Value::Null,
+        "admin: all groups"
+    );
+
+    // State-changing request with a cookie but no CSRF header is refused.
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/roles",
+            Auth::CookieNoCsrf(&c),
+            Some(json!({"name": "x", "permissions": []})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _, _) = t.call("POST", "/auth/logout", Auth::Cookie(&c), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _, _) = t.call("GET", "/auth/me", Auth::Cookie(&c), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "session ended");
+
+    let (_, audit, _) = t
+        .call(
+            "GET",
+            "/audit?action=auth.login",
+            Auth::Cookie(&t.login("admin", ADMIN_PW).await),
+            None,
+        )
+        .await;
+    let entries = audit.as_array().unwrap();
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["success"] == false && e["target"] == "ghost")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["success"] == true && e["target"] == "admin")
+    );
+}
+
+#[tokio::test]
+async fn custom_role_limited_to_a_device_group() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.device("core-1", "core").await;
+    t.device("br-1", "branch").await;
+    t.device("br-2", "branch").await;
+
+    let (st, role, _) = t
+        .call("POST", "/roles", Auth::Cookie(&admin), Some(json!({
+            "name": "branch-ops", "description": "Branch operators",
+            "permissions": ["devices:read", "devices:backup", "configs:read"], "device_groups": ["branch"]})))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{role}");
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/roles",
+            Auth::Cookie(&admin),
+            Some(json!({"name": "bad", "permissions": ["root"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, u, _) = t
+        .call(
+            "POST",
+            "/users",
+            Auth::Cookie(&admin),
+            Some(
+                json!({"username": "bob", "password": "bob-password-123", "roles": ["branch-ops"]}),
+            ),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{u}");
+
+    let bob = t.login("bob", "bob-password-123").await;
+    let (_, page, _) = t.call("GET", "/devices", Auth::Cookie(&bob), None).await;
+    assert_eq!(page["total"], 2, "bob sees only branch devices: {page}");
+    let (st, _, _) = t
+        .call("GET", "/devices/core-1", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND, "other groups are invisible");
+    let (st, _, _) = t
+        .call("POST", "/devices/br-1/backup", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let (st, _, _) = t
+        .call("POST", "/devices/core-1/backup", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _, _) = t
+        .call("DELETE", "/devices/br-1", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "no devices:write");
+    let (st, _, _) = t.call("GET", "/users", Auth::Cookie(&bob), None).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Built-in roles are read-only.
+    let (_, roles, _) = t.call("GET", "/roles", Auth::Cookie(&admin), None).await;
+    let admin_role = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "admin")
+        .unwrap()["id"]
+        .clone();
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            &format!("/roles/{admin_role}"),
+            Auth::Cookie(&admin),
+            Some(json!({"name": "admin", "permissions": []})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn api_keys_are_narrowed_shown_once_and_revocable() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.device("sw1", "default").await;
+
+    let (st, key, _) = t
+        .call(
+            "POST",
+            "/api-keys",
+            Auth::Cookie(&admin),
+            Some(json!({"name": "ci", "permissions": ["devices:read"], "expires_in_days": 30})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{key}");
+    let token = key["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("cvk_"));
+
+    let (st, page, _) = t.call("GET", "/devices", Auth::Key(&token), None).await;
+    assert_eq!((st, page["total"].clone()), (StatusCode::OK, json!(1)));
+    let (st, _, _) = t
+        .call("POST", "/devices/sw1/backup", Auth::Key(&token), None)
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "key lacks devices:backup");
+    let (st, _, _) = t
+        .call("POST", "/devices/sw1/backup", Auth::Key(&token), None)
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "no CSRF needed for keys, still forbidden"
+    );
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/api-keys",
+            Auth::Key(&token),
+            Some(json!({"name": "x"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "keys cannot mint keys");
+
+    let (_, keys, _) = t.call("GET", "/api-keys", Auth::Cookie(&admin), None).await;
+    let listed = &keys.as_array().unwrap()[0];
+    assert!(listed.get("token").is_none(), "token never listed");
+    assert!(token.starts_with(listed["prefix"].as_str().unwrap()));
+
+    let (st, _, _) = t
+        .call(
+            "DELETE",
+            &format!("/api-keys/{}", key["id"]),
+            Auth::Cookie(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, _, _) = t.call("GET", "/devices", Auth::Key(&token), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "revoked");
+
+    // A user without a permission cannot put it in a key.
+    t.call(
+        "POST",
+        "/users",
+        Auth::Cookie(&admin),
+        Some(json!({"username": "v", "password": "viewer-password-1", "roles": ["viewer"]})),
+    )
+    .await;
+    let v = t.login("v", "viewer-password-1").await;
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/api-keys",
+            Auth::Cookie(&v),
+            Some(json!({"name": "x", "permissions": ["users:manage"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn last_admin_is_protected_and_disabling_ends_sessions() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let admin_id = t.store.user_id_by_name("admin").await.unwrap();
+    let (st, _, _) = t
+        .call(
+            "PATCH",
+            &format!("/users/{admin_id}"),
+            Auth::Cookie(&admin),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _, _) = t
+        .call(
+            "PATCH",
+            &format!("/users/{admin_id}"),
+            Auth::Cookie(&admin),
+            Some(json!({"roles": ["viewer"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    let (_, u, _) = t
+        .call(
+            "POST",
+            "/users",
+            Auth::Cookie(&admin),
+            Some(json!({"username": "ops", "password": "ops-password-123", "roles": ["operator"]})),
+        )
+        .await;
+    let ops = t.login("ops", "ops-password-123").await;
+    let (st, _, _) = t
+        .call(
+            "PATCH",
+            &format!("/users/{}", u["id"]),
+            Auth::Cookie(&admin),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = t.call("GET", "/auth/me", Auth::Cookie(&ops), None).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED, "disabled user is signed out");
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/auth/login",
+            Auth::None,
+            Some(json!({"username": "ops", "password": "ops-password-123"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn custom_admin_role_cannot_lock_everyone_out() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let (_, role, _) = t
+        .call(
+            "POST",
+            "/roles",
+            Auth::Cookie(&admin),
+            Some(json!({"name": "superops", "permissions": ["users:manage", "devices:read"]})),
+        )
+        .await;
+    let (_, u, _) = t
+        .call(
+            "POST",
+            "/users",
+            Auth::Cookie(&admin),
+            Some(
+                json!({"username": "carol", "password": "carol-password-1", "roles": ["superops"]}),
+            ),
+        )
+        .await;
+    // Remove the built-in admin's rights: carol (custom role) is now the only admin.
+    let carol = t.login("carol", "carol-password-1").await;
+    let admin_id = t.store.user_id_by_name("admin").await.unwrap();
+    let (st, _, _) = t
+        .call(
+            "PATCH",
+            &format!("/users/{admin_id}"),
+            Auth::Cookie(&carol),
+            Some(json!({"enabled": false})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = t
+        .call(
+            "DELETE",
+            &format!("/roles/{}", role["id"]),
+            Auth::Cookie(&carol),
+            None,
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "deleting the last admin role is refused"
+    );
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            &format!("/roles/{}", role["id"]),
+            Auth::Cookie(&carol),
+            Some(json!({"name": "superops", "permissions": ["devices:read"]})),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "dropping users:manage from it is refused"
+    );
+    let _ = u;
+}
+
+#[tokio::test]
+async fn login_is_throttled_after_repeated_failures() {
+    let Some(t) = T::new().await else { return };
+    for _ in 0..10 {
+        let (st, _, _) = t
+            .call(
+                "POST",
+                "/auth/login",
+                Auth::None,
+                Some(json!({"username": "admin", "password": "wrong"})),
+            )
+            .await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+    }
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/auth/login",
+            Auth::None,
+            Some(json!({"username": "admin", "password": ADMIN_PW})),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::TOO_MANY_REQUESTS,
+        "even the right password waits out the lockout"
+    );
+}
+
+#[tokio::test]
+async fn devices_crud_import_versions_and_diff() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let (st, d, _) = t
+        .call("POST", "/devices", Auth::Cookie(&admin), Some(json!({"hostname": "sw1", "host": "10.0.0.1", "driver": "cisco_ios", "group": "lab"})))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{d}");
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/devices",
+            Auth::Cookie(&admin),
+            Some(json!({"hostname": "sw1", "host": "x", "driver": "cisco_ios"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/devices",
+            Auth::Cookie(&admin),
+            Some(json!({"hostname": "sw2", "host": "x", "driver": "nope"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let csv =
+        "hostname,host,driver,group\nr1,10.0.1.1,juniper_junos,core\nr2,10.0.1.2,arista_eos,core\n";
+    let req = Request::post("/api/v1/devices/import")
+        .header(header::COOKIE, format!("confvault_session={admin}"))
+        .header("x-confvault-csrf", "1")
+        .header(header::CONTENT_TYPE, "text/csv")
+        .body(Body::from(csv))
+        .unwrap();
+    let res = t.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let (_, page, _) = t
+        .call("GET", "/devices?group=core", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(page["total"], 2);
+
+    // Two backups recorded by a worker, then read back through the API.
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .ok();
+    let job = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|j| j.device.hostname == "sw1")
+        .unwrap();
+    let now = chrono::Utc::now();
+    t.store
+        .finish_success(
+            job.device.id,
+            "w",
+            "hostname sw1\nvlan 10\n",
+            None,
+            Duration::ZERO,
+            now,
+        )
+        .await
+        .unwrap();
+    t.store.trigger("sw1").await.unwrap();
+    let job = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|j| j.device.hostname == "sw1")
+        .unwrap();
+    t.store
+        .finish_success(
+            job.device.id,
+            "w",
+            "hostname sw1\nvlan 20\n",
+            None,
+            Duration::ZERO,
+            now,
+        )
+        .await
+        .unwrap();
+
+    let (_, versions, _) = t
+        .call("GET", "/devices/sw1/versions", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(versions.as_array().unwrap().len(), 2);
+    let (_, latest, _) = t
+        .call(
+            "GET",
+            "/devices/sw1/versions/latest",
+            Auth::Cookie(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(latest["content"], "hostname sw1\nvlan 20\n");
+    let (_, diff, _) = t
+        .call("GET", "/devices/sw1/diff", Auth::Cookie(&admin), None)
+        .await;
+    assert!(
+        diff["unified"]
+            .as_str()
+            .unwrap()
+            .contains("-vlan 10\n+vlan 20\n"),
+        "{diff}"
+    );
+
+    let (st, _, _) = t
+        .call("DELETE", "/devices/sw1", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, audit, _) = t
+        .call("GET", "/audit?action=device.", Auth::Cookie(&admin), None)
+        .await;
+    let actions: Vec<_> = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(actions, ["device.delete", "device.import", "device.create"]);
+}
+
+#[tokio::test]
+async fn openapi_document_lists_endpoints() {
+    let Some(t) = T::new().await else { return };
+    let (st, doc, _) = t.call("GET", "/openapi.json", Auth::None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let paths = doc["paths"].as_object().unwrap();
+    for p in [
+        "/auth/login",
+        "/devices",
+        "/devices/{hostname}/diff",
+        "/roles",
+        "/api-keys",
+        "/audit",
+        "/sso/group-mappings",
+    ] {
+        assert!(paths.contains_key(p), "missing {p}");
+    }
+    assert!(doc["components"]["securitySchemes"]["api_key"].is_object());
+}
+
+#[tokio::test]
+async fn inventory_source_lifecycle() {
+    use hmac::{Hmac, KeyInit, Mac};
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let file = format!("cv-api-src-{}.csv", std::process::id());
+    let path = std::env::temp_dir().join(&file);
+    std::fs::write(&path, "hostname,host,platform,group\nnb-sw1,10.0.0.1,ios,dc1\nnb-sw2,10.0.0.2,junos,dc1\nnb-fw1,10.0.0.3,panos,dc1\n").unwrap();
+
+    // Validation: unknown setting, path escape.
+    let (st, body, _) = t
+        .call(
+            "POST",
+            "/sources",
+            Auth::Cookie(&admin),
+            Some(json!({"name": "s1", "kind": "csv", "config": {"path": "../x"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+
+    let (st, src, _) = t
+        .call(
+            "POST",
+            "/sources",
+            Auth::Cookie(&admin),
+            Some(json!({
+                "name": "s1", "kind": "csv", "config": {"path": file}, "webhook_secret": "hook-key"
+            })),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{src}");
+    assert_eq!(
+        (
+            src["has_webhook_secret"].as_bool(),
+            src.get("webhook_secret")
+        ),
+        (Some(true), None)
+    );
+    let id = src["id"].as_i64().unwrap();
+
+    // Preview: nothing written.
+    let (st, rep, _) = t
+        .call(
+            "POST",
+            &format!("/sources/{id}/preview"),
+            Auth::Cookie(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{rep}");
+    assert_eq!(
+        (
+            rep["added"].as_u64(),
+            rep["skipped"].as_u64(),
+            rep["dry_run"].as_bool()
+        ),
+        (Some(2), Some(1), Some(true))
+    );
+    assert!(t.store.device("nb-sw1").await.is_err());
+
+    // A real sync (what the worker does), then the devices are read-only.
+    let source = t.store.source(id).await.unwrap();
+    let ctx = confvault_inventory::Context {
+        drivers: Arc::new(LiveDrivers::new(Drivers::builtin().unwrap())),
+        sources_dir: std::env::temp_dir(),
+    };
+    let (devs, rep) = confvault_inventory::fetch(&ctx, &source, None)
+        .await
+        .unwrap();
+    t.store
+        .apply_source_devices(&source, &devs, false, rep)
+        .await
+        .unwrap();
+    let (st, d, _) = t
+        .call("GET", "/devices/nb-sw1", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!((st, d["source"].as_str()), (StatusCode::OK, Some("csv:s1")));
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/devices/nb-sw1",
+            Auth::Cookie(&admin),
+            Some(json!({"host": "10.9.9.9", "driver": "cisco_ios", "group": "dc1"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "synced fields are read-only");
+    let (st, d, _) = t
+        .call("PUT", "/devices/nb-sw1", Auth::Cookie(&admin), Some(json!({"host": "10.0.0.1", "driver": "cisco_ios", "group": "dc1", "enabled": false})))
+        .await;
+    assert_eq!(
+        (st, d["enabled"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{d}"
+    );
+    let (st, _, _) = t
+        .call("DELETE", "/devices/nb-sw1", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/devices",
+            Auth::Cookie(&admin),
+            Some(json!({"hostname": "nb-sw2", "host": "1.1.1.1", "driver": "cisco_ios"})),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "create cannot take over a synced name"
+    );
+
+    // Webhook: bad signature rejected, good one schedules a sync.
+    let hook = |sig: String| {
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("/api/v1/sources/{id}/webhook"))
+            .header("x-hook-signature", sig)
+            .body(Body::from(r#"{"event":"updated"}"#))
+            .unwrap();
+        t.app.clone().oneshot(req)
+    };
+    assert_eq!(
+        hook("00".repeat(64)).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let mut mac = Hmac::<sha2::Sha512>::new_from_slice(b"hook-key").unwrap();
+    mac.update(br#"{"event":"updated"}"#);
+    let sig: String = mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    sqlx::query("UPDATE inventory_sources SET next_sync_at = now() + interval '1 hour'")
+        .execute(t.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(hook(sig).await.unwrap().status(), StatusCode::ACCEPTED);
+    let next = t.store.source(id).await.unwrap().next_sync_at;
+    assert!(
+        next < chrono::Utc::now() + chrono::Duration::seconds(15),
+        "webhook pulled the sync forward"
+    );
+
+    // Viewers can't see sources; deleting keeps the devices as local ones.
+    let (_, _, _) = t
+        .call(
+            "POST",
+            "/users",
+            Auth::Cookie(&admin),
+            Some(json!({"username": "vic", "password": "viewer-password-1", "roles": ["viewer"]})),
+        )
+        .await;
+    let vic = t.login("vic", "viewer-password-1").await;
+    assert_eq!(
+        t.call("GET", "/sources", Auth::Cookie(&vic), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        t.call(
+            "DELETE",
+            &format!("/sources/{id}"),
+            Auth::Cookie(&admin),
+            None
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    let (st, _, _) = t
+        .call("DELETE", "/devices/nb-sw1", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "now a local device");
+    std::fs::remove_file(path).ok();
+}
+
+#[tokio::test]
+async fn drivers_customize_revert_create_and_test() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let a = Auth::Cookie(&admin);
+
+    let (st, list, _) = t.call("GET", "/drivers", a, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let ios = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "cisco_ios")
+        .unwrap();
+    assert_eq!(
+        (ios["origin"].as_str(), ios["overrides"].as_str()),
+        (Some("builtin"), None)
+    );
+    let (_, orig, _) = t.call("GET", "/drivers/cisco_ios", a, None).await;
+    let orig_yaml = orig["yaml"].as_str().unwrap().to_string();
+    assert!(orig_yaml.contains("name: cisco_ios"));
+
+    // Validation is reported, not saved.
+    let (st, v, _) = t
+        .call(
+            "POST",
+            "/drivers/validate",
+            a,
+            Some(json!({"yaml": "name: x\nprompt: '('\ncommands: [a]"})),
+        )
+        .await;
+    assert_eq!(
+        (st, v["ok"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{v}"
+    );
+    assert!(v["error"].as_str().unwrap().contains("prompt"), "{v}");
+
+    // Name in YAML must match the path.
+    let (st, _, _) = t
+        .call("PUT", "/drivers/other", a, Some(json!({"yaml": orig_yaml})))
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Customize a built-in, then revert it.
+    let custom = orig_yaml.replace("show running-config", "show startup-config");
+    let (st, d, _) = t
+        .call(
+            "PUT",
+            "/drivers/cisco_ios",
+            a,
+            Some(json!({"yaml": custom})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!(
+        (d["origin"].as_str(), d["overrides"].as_str()),
+        (Some("database"), Some("builtin"))
+    );
+    assert_eq!(d["original_yaml"].as_str(), Some(orig_yaml.as_str()));
+    assert_eq!(d["updated_by"].as_str(), Some("admin"));
+    let (st, _, _) = t.call("DELETE", "/drivers/cisco_ios", a, None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, d, _) = t.call("GET", "/drivers/cisco_ios", a, None).await;
+    assert_eq!(d["origin"].as_str(), Some("builtin"));
+    // Built-ins themselves cannot be deleted.
+    let (st, _, _) = t.call("DELETE", "/drivers/cisco_ios", a, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // A new driver can be used by devices, and is then protected from deletion.
+    let new = "name: acme_os\nprompt: '^\\S+[>#]\\s*$'\ncommands: [show config]\n";
+    let (st, d, _) = t
+        .call("PUT", "/drivers/acme_os", a, Some(json!({"yaml": new})))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    let (st, dev, _) = t
+        .call(
+            "POST",
+            "/devices",
+            a,
+            Some(json!({"hostname": "acme1", "host": "127.0.0.1", "port": 1, "transport": "telnet", "driver": "acme_os"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{dev}");
+    let (st, body, _) = t.call("DELETE", "/drivers/acme_os", a, None).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+
+    // Testing needs credentials, then reports the connection failure.
+    let (st, body, _) = t
+        .call(
+            "POST",
+            "/drivers/test",
+            a,
+            Some(json!({"yaml": new, "hostname": "acme1"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    let (st, r, _) = t
+        .call(
+            "POST",
+            "/drivers/test",
+            a,
+            Some(json!({"yaml": new, "hostname": "acme1"})),
+        )
+        .await;
+    assert_eq!(
+        (st, r["ok"].as_bool()),
+        (StatusCode::OK, Some(false)),
+        "{r}"
+    );
+    assert!(r["error"].as_str().unwrap().contains("refused"), "{r}");
+
+    // Operators may read drivers but not change them.
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/users",
+            a,
+            Some(json!({"username": "op", "password": "operator-pw-123", "roles": ["operator"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let op = t.login("op", "operator-pw-123").await;
+    let (st, _, _) = t
+        .call("GET", "/drivers/acme_os", Auth::Cookie(&op), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/drivers/acme_os",
+            Auth::Cookie(&op),
+            Some(json!({"yaml": new})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (_, audit, _) = t.call("GET", "/audit?action=driver.save", a, None).await;
+    assert_eq!(audit.as_array().map(|e| e.len()), Some(2), "{audit}");
+}
+
+#[tokio::test]
+async fn retention_policy_preview_run_and_diff_gaps() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let a = Auth::Cookie(&admin);
+
+    // Three versions of one device, then retention keeps only the newest
+    // two; diffs then compare with the oldest version that is left.
+    t.store
+        .upsert_credential("default", "admin", "pw", None)
+        .await
+        .unwrap();
+    t.device("r1", "default").await;
+    for text in ["a\n", "a\nb\n", "a\nb\nc\n"] {
+        let job = t
+            .store
+            .claim_due("w", 1, std::time::Duration::from_secs(60))
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        t.store
+            .finish_success(
+                job.device.id,
+                "w",
+                text,
+                None,
+                std::time::Duration::ZERO,
+                chrono::Utc::now() - chrono::Duration::seconds(1),
+            )
+            .await
+            .unwrap();
+    }
+
+    let (st, r, _) = t.call("GET", "/settings/retention", a, None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["policy"]["max_versions"], Value::Null);
+    assert_eq!(r["last_run"], Value::Null);
+
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/settings/retention",
+            a,
+            Some(json!({"max_versions": 0})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _, _) = t
+        .call("PUT", "/settings/retention", a, Some(json!({"keep": 1})))
+        .await;
+    assert!(st.is_client_error(), "unknown fields are refused");
+
+    let policy = json!({"max_versions": 2});
+    let (st, p, _) = t
+        .call(
+            "POST",
+            "/settings/retention/preview",
+            a,
+            Some(policy.clone()),
+        )
+        .await;
+    assert_eq!(
+        (st, p["versions"].as_i64()),
+        (StatusCode::OK, Some(1)),
+        "{p}"
+    );
+    let (st, r, _) = t.call("PUT", "/settings/retention", a, Some(policy)).await;
+    assert_eq!(
+        (st, r["policy"]["max_versions"].as_i64()),
+        (StatusCode::OK, Some(2))
+    );
+
+    // Viewers may read the policy but not change it or prune.
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/users",
+            a,
+            Some(json!({"username": "rv", "password": "viewer-password-1", "roles": ["viewer"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let v = t.login("rv", "viewer-password-1").await;
+    let (st, _, _) = t
+        .call("GET", "/settings/retention", Auth::Cookie(&v), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = t
+        .call("POST", "/settings/retention/run", Auth::Cookie(&v), None)
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, run, _) = t.call("POST", "/settings/retention/run", a, None).await;
+    assert_eq!(st, StatusCode::OK, "{run}");
+    assert_eq!(
+        (run["versions"].as_i64(), run["blobs"].as_i64()),
+        (Some(1), Some(1))
+    );
+    let (_, r, _) = t.call("GET", "/settings/retention", a, None).await;
+    assert_eq!(r["last_run"]["versions"].as_i64(), Some(1));
+
+    let (st, d, _) = t.call("GET", "/devices/r1/diff", a, None).await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!((d["from"].as_i64(), d["to"].as_i64()), (Some(2), Some(3)));
+    let (st, _, _) = t.call("GET", "/devices/r1/diff?to=2", a, None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "version 1 is gone");
+
+    let (_, log, _) = t.call("GET", "/audit", a, None).await;
+    let actions: Vec<&str> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    assert!(
+        actions.contains(&"settings.retention") && actions.contains(&"settings.prune"),
+        "{actions:?}"
+    );
+}
+
+#[tokio::test]
+async fn group_concurrency_limits() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let a = Auth::Cookie(&admin);
+    t.device("g1", "branch").await;
+    t.device("g2", "branch").await;
+    t.device("c1", "core").await;
+
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/groups/branch",
+            a,
+            Some(json!({"max_concurrent": 0})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, g, _) = t
+        .call(
+            "PUT",
+            "/groups/branch",
+            a,
+            Some(json!({"max_concurrent": 1})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{g}");
+    assert_eq!(
+        (g["devices"].as_i64(), g["max_concurrent"].as_i64()),
+        (Some(2), Some(1))
+    );
+    // A limit can be set before the group has devices.
+    let (st, g, _) = t
+        .call(
+            "PUT",
+            "/groups/new-site",
+            a,
+            Some(json!({"max_concurrent": 5})),
+        )
+        .await;
+    assert_eq!((st, g["devices"].as_i64()), (StatusCode::OK, Some(0)));
+
+    let (_, list, _) = t.call("GET", "/groups", a, None).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|g| g["name"].as_str())
+        .collect();
+    assert_eq!(names, ["branch", "core", "new-site"]);
+
+    // Viewers see groups but cannot change limits.
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/users",
+            a,
+            Some(json!({"username": "gv", "password": "viewer-password-1", "roles": ["viewer"]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let v = t.login("gv", "viewer-password-1").await;
+    let (st, _, _) = t.call("GET", "/groups", Auth::Cookie(&v), None).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/groups/core",
+            Auth::Cookie(&v),
+            Some(json!({"max_concurrent": 1})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, g, _) = t
+        .call(
+            "PUT",
+            "/groups/new-site",
+            a,
+            Some(json!({"max_concurrent": null})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(g["max_concurrent"], Value::Null);
+    let (_, list, _) = t.call("GET", "/groups", a, None).await;
+    assert_eq!(
+        list.as_array().unwrap().len(),
+        2,
+        "an unused group without a limit disappears"
+    );
+
+    let (_, log, _) = t.call("GET", "/audit", a, None).await;
+    assert!(
+        log.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["action"] == "group.limit")
+    );
+}

@@ -1,0 +1,38 @@
+name: cisco_nxos
+description: Cisco NX-OS (Nexus)
+prompt: '^[\w.@()/:-]{1,64}#\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*--More--\s*$'
+pre_commands:
+  - terminal length 0
+  - terminal width 511
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '^Kernel uptime is'
+  - show inventory
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^!Time:'
+      - pattern: '^!Running configuration last done at'
+secrets:
+  - pattern: '^(username \S+ password \d+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*?\bauth \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*\bpriv(?: aes-128)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:tacacs|radius)-server .*\bkey(?: \d+)?) ("[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  # Indented secrets with an optional encryption type, e.g. " password 7 0822...".
+  - pattern: '^(\s+(?:key-string|password)(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  # " key 7 ABC" (typed) and " key MyKey" (plain), but not key-chain ids like " key 1".
+  - pattern: '^(\s+key [0-9]) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+key) [^0-9\s]\S*$'
+    replace: '$1 <removed>'
+exit: exit

@@ -1,0 +1,21 @@
+name: juniper_junos
+description: Juniper Junos (CLI login, not the root shell)
+prompt: '^[\w.@-]{1,64}[>#]\s?$'
+comment: '# '
+pager:
+  pattern: '^---\(more[^)]*\)---\s*$'
+pre_commands:
+  - set cli screen-length 0
+  - set cli screen-width 0
+commands:
+  - show version
+  - show chassis hardware
+  - cmd: show configuration
+    cleanup:
+      - pattern: '^## Last commit:'
+secrets:
+  - pattern: '\b((?:encrypted-password|secret|authentication-key|pre-shared-key|simple-password|hash) )"[^"]*"'
+    replace: '$1"<removed>"'
+  - pattern: '^(\s*community) \S+ \{'
+    replace: '$1 <removed> {'
+exit: exit

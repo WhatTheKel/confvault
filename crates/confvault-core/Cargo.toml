@@ -1,0 +1,12 @@
+[package]
+name = "confvault-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_yaml = "0.9.34"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["time", "macros", "rt"] }

@@ -1,0 +1,13 @@
+[package]
+name = "confvault-transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+confvault-core = { version = "0.1.0", path = "../confvault-core" }
+russh = { version = "0.66.1", features = ["kex-sntrup"] }
+rand = "0.10.4"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["net", "sync", "time"] }

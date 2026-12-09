@@ -1,0 +1,8 @@
+/target
+/backups
+*.local.csv
+.env
+/data
+/web/node_modules
+/web/dist
+*.tsbuildinfo

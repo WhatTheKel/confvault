@@ -1,0 +1,175 @@
+# Confvault Helm chart.
+#
+# Required: a master key (`confvault keygen`) and a database: either the
+# bundled single-instance PostgreSQL (postgresql.enabled, needs a password)
+# or your own (database.url). Or put every secret in existingSecret.
+
+image:
+  # Build and push the image yourself: docker build -t REGISTRY/confvault:TAG .
+  repository: confvault
+  tag: ""            # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# ---------------------------------------------------------------- secrets
+# Use an existing Secret instead of the values below. It must hold the keys
+# CONFVAULT_MASTER_KEY and DATABASE_URL, and may hold
+# CONFVAULT_ADMIN_PASSWORD and CONFVAULT_OIDC_CLIENT_SECRET.
+existingSecret: ""
+
+# Encrypts device credentials and source secrets. Losing or changing it
+# makes stored credentials unreadable: keep a copy outside the cluster.
+masterKey: ""
+
+database:
+  # postgres://USER:PASSWORD@HOST:5432/DB (ignored when postgresql.enabled).
+  # Add ?sslmode=verify-full for TLS (post-quantum key exchange when the
+  # server supports it).
+  url: ""
+
+# Creates the first administrator on first start (ignored once users exist).
+admin:
+  username: admin
+  password: ""
+
+# ---------------------------------------------------------------- settings
+config:
+  # The URL users open, e.g. https://confvault.example.com. Needed for SSO;
+  # an https:// URL also marks session cookies Secure.
+  publicUrl: ""
+  # Trust X-Forwarded-For from the ingress controller (client IPs in the audit log).
+  trustProxy: true
+  sessionHours: 12
+  logLevel: "info,russh=warn,sqlx=warn"
+  # Single sign-on (OpenID Connect: Okta, Authentik, ...). Leave issuer empty to disable.
+  oidc:
+    issuer: ""
+    clientId: ""
+    clientSecret: ""
+    scopes: "profile email"
+    groupsClaim: groups
+    usernameClaim: preferred_username
+    name: "Single sign-on"
+  # Extra environment variables for both API and workers.
+  extraEnv: []
+
+# Your own drivers: file name -> YAML. Drivers can also be created in the GUI.
+drivers: {}
+#  my_vendor.yaml: |
+#    name: my_vendor
+#    prompt: '^\S+[#>]\s?$'
+#    commands: [show running-config]
+
+# Files for CSV/YAML inventory sources: file name -> content.
+sources:
+  files: {}
+  #  branches.csv: |
+  #    hostname,host,platform,group
+  #    br-ams-sw1,10.1.0.1,ios,branch
+  # Or mount an existing PersistentVolumeClaim (takes precedence over files).
+  existingClaim: ""
+
+# ---------------------------------------------------------------- API + GUI
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: confvault.example.com
+  tls: []
+  #  - secretName: confvault-tls
+  #    hosts: [confvault.example.com]
+
+# Built-in HTTPS on the API pods: traffic stays encrypted up to Confvault,
+# with hybrid post-quantum key exchange (X25519MLKEM768). Without it, TLS ends
+# at the ingress controller. With it, tell the ingress to speak HTTPS to the
+# pods, e.g. for ingress-nginx:
+#   nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+tls:
+  enabled: false
+  # A kubernetes.io/tls Secret (tls.crt, tls.key), e.g. from cert-manager.
+  # Renewals are picked up without restarting pods. Empty: each pod creates
+  # its own self-signed certificate.
+  secretName: ""
+  # prefer: post-quantum first, classical allowed for older clients.
+  # require: TLS 1.3 with X25519MLKEM768 only.
+  pq: prefer
+
+# Git export (turned on in the GUI: Settings > Git export). Each API pod keeps
+# its own copy of the repository, a cache rebuilt from the database; with more
+# than one API replica, set a remote so the pods continue each other's work.
+gitExport:
+  # Size limit of each pod's repository (an emptyDir).
+  sizeLimit: 5Gi
+  # A ConfigMap with a `ca.crt` key: the CA of an HTTPS remote that public
+  # CAs do not sign.
+  caConfigMap: ""
+
+# ---------------------------------------------------------------- workers
+# Workers share one queue in PostgreSQL; add replicas to back up more devices
+# at once. Each replica runs `concurrency` sessions in parallel.
+worker:
+  replicas: 1
+  concurrency: 200
+  # Default seconds between backups of a device.
+  interval: 3600
+  # Seconds allowed for one whole device; in-flight backups get this long
+  # to finish when a pod stops.
+  deviceTimeout: 300
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+# ---------------------------------------------------------------- PostgreSQL
+# A single-instance PostgreSQL for small installations and evaluation. For
+# production, prefer a managed database or an operator (e.g. CloudNativePG)
+# with backups, and set database.url.
+postgresql:
+  enabled: true
+  image: postgres:17-alpine
+  password: ""
+  persistence:
+    size: 20Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  nodeSelector: {}
+  tolerations: []
+
+# ---------------------------------------------------------------- security
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Only the ingress controller (and pods in this namespace) may reach the API;
+# workers may reach anything (devices, NetBox) but accept no connections.
+networkPolicy:
+  enabled: false
+  # Namespace labels of the ingress controller allowed to reach the API.
+  ingressNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx

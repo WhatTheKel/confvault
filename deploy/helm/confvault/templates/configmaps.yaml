@@ -1,0 +1,27 @@
+{{- if .Values.drivers }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "confvault.fullname" . }}-drivers
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+data:
+  {{- range $file, $yaml := .Values.drivers }}
+  {{ $file }}: |
+    {{- $yaml | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- if and .Values.sources.files (not .Values.sources.existingClaim) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "confvault.fullname" . }}-sources
+  labels:
+    {{- include "confvault.labels" . | nindent 4 }}
+data:
+  {{- range $file, $content := .Values.sources.files }}
+  {{ $file }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}
+{{- end }}

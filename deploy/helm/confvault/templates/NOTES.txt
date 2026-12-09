@@ -1,0 +1,27 @@
+Confvault is starting: {{ .Values.api.replicas }} API pod(s), {{ .Values.worker.replicas }} worker pod(s){{ if .Values.postgresql.enabled }} and PostgreSQL{{ end }}.
+
+{{- if .Values.ingress.enabled }}
+
+Open: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.host }}
+{{- else }}
+
+Open the GUI with a port-forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "confvault.fullname" . }} 8080:{{ .Values.service.port }}
+  then http://localhost:8080
+{{- end }}
+{{- if .Values.admin.password }}
+
+Sign in as "{{ .Values.admin.username }}" with admin.password (created on first start).
+{{- else }}
+
+No admin.password was set. Create the first administrator with:
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "confvault.fullname" . }}-api -- confvault user create admin --role admin
+{{- end }}
+
+Keep a copy of the master key outside the cluster: without it, stored
+device credentials cannot be decrypted.
+{{- if .Values.postgresql.enabled }}
+
+The bundled PostgreSQL is a single instance without backups. For production,
+use a managed database or an operator and set database.url.
+{{- end }}

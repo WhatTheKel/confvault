@@ -1,0 +1,7 @@
+hostname,host,driver,transport,port,username,password,enable_password
+core-sw-01,10.0.0.1,cisco_ios,ssh,,,,
+nexus-01,10.0.0.2,cisco_nxos,ssh,,,,
+edge-mx-01,10.0.0.3,juniper_junos,ssh,,,,
+leaf-01,10.0.0.4,arista_eos,ssh,,,,
+fw-01,10.0.0.5,fortinet_fortios,ssh,,,,
+old-sw-01,10.0.0.6,cisco_ios,telnet,23,,,

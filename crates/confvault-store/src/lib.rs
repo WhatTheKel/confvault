@@ -1,0 +1,153 @@
+//! PostgreSQL storage for Confvault: inventory, encrypted credentials, the
+//! backup job queue, and deduplicated configuration history.
+
+mod audit;
+mod auth;
+pub mod crypto;
+mod devices;
+mod drivers;
+mod gitexport;
+mod groups;
+mod notify;
+mod overview;
+mod retention;
+mod sources;
+mod versions;
+
+pub use audit::{AuditEntry, AuditQuery, AuditRecord};
+pub use auth::{ApiKeyInfo, Credential, LoginUser, Role, SsoGroupMapping, User, UserPatch};
+pub use crypto::{Crypto, CryptoError};
+pub use devices::{CredentialInfo, Device, DeviceFilter, Job, NewDevice};
+pub use drivers::StoredDriver;
+pub use gitexport::{
+    ExportVersion, GitExportConfig, GitExportStatus, GitSecrets, RemoteKind, remote_kind,
+};
+pub use groups::DeviceGroup;
+pub use notify::{
+    Channel, ChannelInput, ChannelKind, ChannelSecret, Delivery, EVENT_KINDS, EmailSettings,
+    NotificationEvent, SmtpSecurity,
+};
+pub use overview::{GroupCount, Overview, RecentChange, RecentFailure, StatusCounts};
+pub use retention::{PruneReport, RetentionPolicy};
+pub use sources::{Change, Skipped, Source, SourceDevice, SourceInput, SyncReport};
+pub use versions::{SaveOutcome, Version, unified_diff};
+
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("migration: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error(transparent)]
+    Crypto(#[from] CryptoError),
+    #[error("CONFVAULT_MASTER_KEY is required for this operation")]
+    NoMasterKey,
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("stored config is corrupted: {0}")]
+    Corrupt(String),
+}
+
+impl StoreError {
+    /// The database could not be reached (worth retrying at startup).
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            StoreError::Db(sqlx::Error::Io(_) | sqlx::Error::PoolTimedOut) => true,
+            // 57P03 "the database system is starting up"; 57P01 admin shutdown.
+            StoreError::Db(sqlx::Error::Database(e)) => {
+                matches!(e.code().as_deref(), Some("57P03" | "57P01"))
+            }
+            _ => false,
+        }
+    }
+}
+
+pub type Result<T, E = StoreError> = std::result::Result<T, E>;
+
+#[derive(Clone)]
+pub struct Store {
+    pool: PgPool,
+    crypto: Option<Crypto>,
+}
+
+impl Store {
+    /// Connect and apply pending migrations. Safe to call from many
+    /// processes at once: migrations take a Postgres advisory lock.
+    pub async fn connect(url: &str, max_connections: u32) -> Result<Store> {
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .connect(url)
+            .await?;
+        sqlx::migrate!().run(&pool).await?;
+        Ok(Store { pool, crypto: None })
+    }
+
+    pub fn with_crypto(mut self, crypto: Crypto) -> Store {
+        self.crypto = Some(crypto);
+        self
+    }
+
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    fn crypto(&self) -> Result<&Crypto> {
+        self.crypto.as_ref().ok_or(StoreError::NoMasterKey)
+    }
+
+    /// A PostgreSQL advisory lock held until the returned guard is dropped;
+    /// `None` when another session holds it.
+    pub(crate) async fn try_session_lock(&self, id: i64) -> Result<Option<SessionLock>> {
+        let mut conn = self.pool.acquire().await?;
+        // Closing (not returning) the connection releases the lock, even if
+        // the holder is cancelled.
+        conn.close_on_drop();
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+        Ok(locked.then_some(SessionLock(conn)))
+    }
+}
+
+/// Held while doing work only one process may do at a time.
+pub struct SessionLock(#[allow(dead_code)] sqlx::pool::PoolConnection<sqlx::Postgres>);
+
+/// Test helper: a fresh, migrated database per test, or `None` when
+/// `DATABASE_URL` is not set (tests then skip).
+#[doc(hidden)]
+pub mod testing {
+    use super::*;
+    use sqlx::AssertSqlSafe;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static N: AtomicU32 = AtomicU32::new(0);
+
+    pub async fn store() -> Option<Store> {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            eprintln!("DATABASE_URL not set; skipping database test");
+            return None;
+        };
+        let admin = PgPool::connect(&url).await.expect("connect DATABASE_URL");
+        let name = format!(
+            "confvault_test_{}_{}_{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed),
+            chrono::Utc::now().timestamp_micros()
+        );
+        sqlx::query(AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let (base, _) = url
+            .rsplit_once('/')
+            .expect("DATABASE_URL must end with /dbname");
+        let store = Store::connect(&format!("{base}/{name}"), 5).await.unwrap();
+        Some(store.with_crypto(Crypto::from_base64(&Crypto::generate_key()).unwrap()))
+    }
+}
