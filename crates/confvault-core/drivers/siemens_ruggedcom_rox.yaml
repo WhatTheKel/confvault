@@ -1,0 +1,21 @@
+name: siemens_ruggedcom_rox
+description: Siemens RUGGEDCOM ROX II routers (RX1400, RX1500, RX5000, MX5000)
+# "ruggedcom#", "rx1500#" (operational mode, ConfD C-style CLI).
+prompt: '^[\w.-]{1,64}#\s?$'
+comment: '! '
+pager:
+  pattern: '(?i)--\s*more\s*--'
+  send: ' '
+pre_commands:
+  - terminal screen-length 0
+commands:
+  - cmd: show chassis
+    cleanup:
+      - pattern: '(?i)\b(?:uptime|temperature|cpu (?:load|usage|utili[sz]ation)|memory (?:used|free|usage))\b'
+  - show running-config | nomore
+secrets:
+  # Hashes ($1$, $6$) and clear values after password/secret/key words are
+  # left to the shared safety net; these are the ROX-specific ones.
+  - pattern: '^(\s*(?:auth-key|priv-key|shared-secret|pre-shared-key|psk|community|community-name|key-string|md5-key)) \S+'
+    replace: '$1 <removed>'
+exit: exit

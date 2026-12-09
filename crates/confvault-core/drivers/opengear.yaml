@@ -1,0 +1,21 @@
+name: opengear
+description: Opengear console servers and Smart OOB, both Opengear OS (OM, CM8100, ogcli) and the older CM7100, ACM, IM range (config -g)
+# Linux shell: "[admin@om2216 ~]$ ", "root@cm7148:~# ", "# ".
+prompt: '^(?:\[[^\]\n]{1,80}\]|[\w.@:~/-]{0,80})\s?[#$]\s?$'
+comment: '# '
+commands:
+  - cmd: cat /etc/version 2>/dev/null || cat /etc/sw_version 2>/dev/null
+  # Opengear OS first; on the older range ogcli does not exist.
+  - cmd: 'ogcli export 2>/dev/null || config -g config'
+secrets:
+  # Opengear OS: users[0].hashed_password="...", snmp community, RADIUS
+  # and TACACS+ secrets, IPsec and Wi-Fi keys.
+  - pattern: '^(\s*[\w.\[\]]*?(?i:password|passphrase|secret|psk|community|auth_key|priv_key|private_key)\w*=)(?:"[^"]*"|\S+)'
+    replace: '$1"<removed>"'
+  # Older range: "config.users.user1.password $1$...".
+  - pattern: '^(config\.\S*?(?i:password|passphrase|secret|psk|community|key)\S*) .+$'
+    replace: '$1 <removed>'
+  # PEM private keys (certificates, SSH host keys) in either format.
+  - pattern: '(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----'
+    replace: '<removed>'
+exit: exit

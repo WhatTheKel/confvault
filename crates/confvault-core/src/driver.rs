@@ -380,6 +380,15 @@ const BUILTIN: &[(&str, &str)] = &[
         "cisco_aireos.yaml",
         include_str!("../drivers/cisco_aireos.yaml"),
     ),
+    (
+        "siemens_ruggedcom_ros.yaml",
+        include_str!("../drivers/siemens_ruggedcom_ros.yaml"),
+    ),
+    (
+        "siemens_ruggedcom_rox.yaml",
+        include_str!("../drivers/siemens_ruggedcom_rox.yaml"),
+    ),
+    ("opengear.yaml", include_str!("../drivers/opengear.yaml")),
 ];
 
 /// Where a driver definition came from.
@@ -614,6 +623,17 @@ mod tests {
             ("cisco_aireos", "config radius auth add 1 10.0.0.9 1812 ascii RadKey", "config radius auth add 1 10.0.0.9 1812 ascii <removed>"),
             ("cisco_aireos", "config snmp community create private", "config snmp community create <removed>"),
             ("cisco_aireos", "config wlan security wpa akm psk set-key ascii WifiPw 3", "config wlan security wpa akm psk set-key ascii <removed> 3"),
+            ("siemens_ruggedcom_ros", "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\nLocal, guest, Gst1, operator, Op1, admin, Adm1\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n", "#\n# Passwords\n#\nAuth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password\n<removed>\n\n#\n# System Identification\n#\nSystem Name, Location, Contact\n\"sw1\", \"Sub A\", \"ops\"\n"),
+            ("siemens_ruggedcom_ros", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\nPrimary, 10.0.0.9, 1812, RadK, RadK\nBackup, 10.0.0.10, 1812, RadK, RadK\n#\n# SNMP Users\n", "#\n# RADIUS Server\n#\nServer, IP Address, Auth UDP Port, Auth Key, Confirm Auth Key\n<removed>\n#\n# SNMP Users\n"),
+            ("siemens_ruggedcom_rox", "  auth-key AuthPw1", "  auth-key <removed>"),
+            ("siemens_ruggedcom_rox", "   password $1$abcd$efgh", "   password <removed>"),
+            ("siemens_ruggedcom_rox", "  community public", "  community <removed>"),
+            ("opengear", "users[0].hashed_password=\"$6$abc$def\"", "users[0].hashed_password=\"<removed>\""),
+            ("opengear", "snmpd.community=\"private\"", "snmpd.community=\"<removed>\""),
+            ("opengear", "auth.radiusPassword=\"RadPw\"", "auth.radiusPassword=\"<removed>\""),
+            ("opengear", "config.users.user1.password $1$abc$def", "config.users.user1.password <removed>"),
+            ("opengear", "config.system.snmp.community private", "config.system.snmp.community <removed>"),
+            ("opengear", "a\n-----BEGIN RSA PRIVATE KEY-----\nMIIE\nabc\n-----END RSA PRIVATE KEY-----\nb", "a\n<removed>\nb"),
             ("fortinet_fortios_vdom", "        set psksecret ENC abc123", "        set psksecret ENC <removed>"),
         ];
         for (name, input, want) in cases {

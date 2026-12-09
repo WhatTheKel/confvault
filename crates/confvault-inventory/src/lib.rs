@@ -122,6 +122,15 @@ const BUILTIN_MAP: &[(&str, &str)] = &[
     ("ciscowlc", "cisco_aireos"),
     ("cisco-aireos", "cisco_aireos"),
     ("cisco-wlc", "cisco_aireos"),
+    ("ruggedcom", "siemens_ruggedcom_ros"),
+    ("ros", "siemens_ruggedcom_ros"),
+    ("ruggedcom-ros", "siemens_ruggedcom_ros"),
+    ("siemens-ros", "siemens_ruggedcom_ros"),
+    ("rox", "siemens_ruggedcom_rox"),
+    ("ruggedcom-rox", "siemens_ruggedcom_rox"),
+    ("siemens-rox", "siemens_ruggedcom_rox"),
+    ("opengear", "opengear"),
+    ("opengear-os", "opengear"),
 ];
 
 /// A device as read from a source, before mapping.

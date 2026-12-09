@@ -1,0 +1,26 @@
+name: siemens_ruggedcom_ros
+description: Siemens RUGGEDCOM ROS switches and serial servers (RS, RSG, RSG2488, RMC); the user needs admin access to read config.csv
+# SSH opens the full-screen menu; Ctrl-S leaves it for the shell, whose
+# prompt is ">" (some releases put the system name before it).
+prompt: '^[\w .()-]{0,64}>\s?$'
+comment: '# '
+login_answers:
+  # Any menu screen: its hint line offers <Ctrl> keys, or the main menu
+  # lists its sections.
+  - pattern: '(?i)(?:<ctrl>|ctrl-[a-z]|main menu|administration\s.*diagnostics)'
+    send: "\x13"
+pager:
+  pattern: '(?i)--\s*more\s*--'
+  send: ' '
+commands:
+  # The whole configuration: CSV sections, each a "#" title, a header row
+  # and one or more value rows. The file header names product and release.
+  - cmd: type config.csv
+secrets:
+  # Value rows under a header row naming a password, secret, key or
+  # community (Passwords, RADIUS/TACACS+ servers, SNMP users and
+  # communities, Passwords Encryption). The whole rows go, so the server
+  # addresses in those sections are hidden too.
+  - pattern: '^([^#\n]*(?i:password|passphrase|secret|auth key|priv key|community)[^\n]*\n)(?:[^#\s][^\n]*(?:\n|$))+'
+    replace: "$1<removed>\n"
+exit: logout

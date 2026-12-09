@@ -3,7 +3,7 @@
 Network device configuration backup, written in Rust.
 
 Status: **phase 12**. Working:
-- **Backups:** SSH/Telnet transports, a declarative driver engine with 15 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, AireOS WLC; Juniper Junos; Arista EOS; Fortinet FortiOS with or without VDOMs; Palo Alto PAN-OS; Aruba AOS-CX and AOS-S/ProCurve; MikroTik RouterOS; Huawei VRP; F5 BIG-IP), and drivers you write or customize in the GUI or API.
+- **Backups:** SSH/Telnet transports, a declarative driver engine with 18 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, AireOS WLC; Juniper Junos; Arista EOS; Fortinet FortiOS with or without VDOMs; Palo Alto PAN-OS; Aruba AOS-CX and AOS-S/ProCurve; MikroTik RouterOS; Huawei VRP; F5 BIG-IP; Siemens RUGGEDCOM ROS and ROX II; Opengear), and drivers you write or customize in the GUI or API.
 - **Storage:** PostgreSQL with deduplicated version history and diffs, encrypted credentials and SSH host-key pinning.
 - **Retention:** limits on version age and count, and cleanup of retired devices, set in the GUI.
 - **Git export:** every change as a commit in a Git repository, pushed over SSH (post-quantum key exchange) or HTTPS.
@@ -658,6 +658,8 @@ backreferences are not supported.
 - Aruba AOS-S: the backup account should log in as manager; an enable step that asks for a username is not supported.
 - F5 BIG-IP: the driver sets the backup user's tmsh preference `pager disabled display-threshold 0`. `show running-config` covers the partition the user starts in.
 - Cisco AireOS: some controllers ask for the username again after SSH login; the driver answers that from the credential set.
+- RUGGEDCOM ROS: SSH opens the menu; the driver presses Ctrl-S for the shell and reads `config.csv`, so the account needs admin access. In sections with a password, key or community column, all value rows are hidden, including RADIUS/TACACS+ server addresses there.
+- Opengear: one driver for Opengear OS (`ogcli export`) and the older CM7100/ACM/IM range (`config -g config`); use an account with shell access that can run them (root or an admin-group user).
 
 ## Development
 

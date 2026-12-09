@@ -684,6 +684,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ruggedcom_ros_leaves_the_menu_for_the_shell() {
+        let drivers = Drivers::builtin().unwrap();
+        let ros = drivers.get("siemens_ruggedcom_ros").unwrap();
+        let mut dev = FakeDevice::with(
+            ">",
+            "--More--",
+            HashMap::from([(
+                "type config.csv",
+                "# ROS v5.8.0 RSG2488\n#\n# Passwords\n#\nAuth Type, Admin Username, Admin Password\nLocal, admin, Adm1n\n\n#\n# System Identification\n#\nSystem Name, Location\n\"sw1\", \"Sub A\"",
+            )]),
+        )
+        // The menu draws with escape codes; its last line offers Ctrl keys.
+        .gated("\x1b[2J\x1b[1;1HMain Menu\r\n Administration\r\n Diagnostics\r\n\x1b[24;1H<CTRL> Z-Help  S-Shell  X-Logout");
+        let opts = SessionOptions {
+            read_timeout: Duration::from_millis(300),
+            ..Default::default()
+        };
+        let snap = backup(&mut dev, &ros, &creds(), &opts).await.unwrap();
+        assert!(!snap.contains("Adm1n"), "{snap}");
+        assert!(snap.contains("Auth Type, Admin Username, Admin Password\n<removed>"), "{snap}");
+        assert!(snap.contains("\"sw1\", \"Sub A\""), "{snap}");
+        assert!(!snap.contains("Main Menu"), "{snap}");
+    }
+
+    #[tokio::test]
     async fn wrong_enable_password_is_an_error() {
         let drivers = Drivers::builtin().unwrap();
         let ios = drivers.get("cisco_ios").unwrap();
