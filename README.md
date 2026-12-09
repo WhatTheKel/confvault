@@ -1,696 +1,133 @@
 # Confvault
 
-Network device configuration backup, written in Rust.
+**Automatic configuration backups for your network devices.**
 
-Status: **phase 12**. Working:
-- **Backups:** SSH/Telnet transports, a declarative driver engine with 18 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, AireOS WLC; Juniper Junos; Arista EOS; Fortinet FortiOS with or without VDOMs; Palo Alto PAN-OS; Aruba AOS-CX and AOS-S/ProCurve; MikroTik RouterOS; Huawei VRP; F5 BIG-IP; Siemens RUGGEDCOM ROS and ROX II; Opengear), and drivers you write or customize in the GUI or API.
-- **Storage:** PostgreSQL with deduplicated version history and diffs, encrypted credentials and SSH host-key pinning.
-- **Retention:** limits on version age and count, and cleanup of retired devices, set in the GUI.
-- **Git export:** every change as a commit in a Git repository, pushed over SSH (post-quantum key exchange) or HTTPS.
-- **Notifications:** failed and recovered backups and config changes, by email, Slack, Microsoft Teams or webhook.
-- **Scale:** a scheduler where any number of workers share one database, with optional per-group concurrency limits.
-- **Inventory sources:** NetBox, LibreNMS, CSV, YAML and MySQL.
-- **REST API:** local and OIDC (Okta, Authentik, ...) login, custom roles, API keys and an audit log.
-- **Web GUI** built into the binary, served over HTTP or built-in HTTPS with post-quantum key exchange.
+Confvault logs in to your routers, switches, firewalls and console servers on
+a schedule, saves their configuration, and shows you exactly what changed and
+when. Passwords are hidden before anything is stored.
 
-- **Kubernetes:** a Helm chart.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img alt="Confvault overview: backup health, recent configuration changes and failing devices" src="docs/screenshots/overview.png">
+</picture>
 
-## Layout
+## Features
 
-| Path | Purpose |
+- **Scheduled backups** over SSH or Telnet, for 18 device types out of the box.
+- **Full history with diffs.** Every change is kept, and you can compare any two versions.
+- **Passwords hidden by default,** with warnings when something looks like it slipped through.
+- **Alerts** for failed backups and config changes, by email, Slack, Teams or webhook.
+- **Git export:** every change can also be pushed as a commit to a Git repository.
+- **Imports devices** from NetBox, LibreNMS, CSV, YAML or MySQL.
+- **Users and roles,** with single sign-on (OIDC) and an audit log.
+- **Light and dark theme,** a REST API, and a Helm chart for Kubernetes.
+- **One small Rust binary** plus PostgreSQL. Run it with Docker Compose.
+
+## Screenshots
+
+| | |
 |---|---|
-| `crates/confvault-core` | Driver model, terminal text cleanup, session engine (transport-agnostic) |
-| `crates/confvault-core/drivers/` | Built-in drivers (YAML, compiled into the binary) |
-| `crates/confvault-transport` | SSH (`russh`, incl. legacy algorithms, host-key pinning) and Telnet |
-| `crates/confvault-store` | PostgreSQL: inventory, encrypted credentials, job queue, versions, diffs |
-| `crates/confvault-store/migrations/` | Database schema (applied automatically on start) |
-| `crates/confvault-inventory` | Inventory sources: NetBox, LibreNMS, CSV/YAML files, MySQL |
-| `crates/confvault-api` | REST API: auth (sessions, OIDC, API keys), roles, endpoints, OpenAPI |
-| `deploy/helm/confvault` | Helm chart for Kubernetes |
-| `web/` | Web GUI (React + TypeScript), embedded into the binary at build time |
-| `crates/confvault-cli` | The `confvault` binary |
+| ![Device list with status filters](docs/screenshots/devices.png) | ![Changes between two versions of a configuration](docs/screenshots/diff.png) |
+| **Devices:** every device, its driver and backup status at a glance. | **Changes:** see exactly which lines changed between versions. |
+| ![Passwords in backups settings](docs/screenshots/passwords.png) | ![Warning about a possible unmasked secret](docs/screenshots/device-warning.png) |
+| **Passwords in backups:** hidden by default, and you choose. | **Warnings:** lines that still look like a secret are flagged. |
 
-## Quick start (Docker Compose)
+## Supported devices
+
+| Vendor | Devices | Driver |
+|---|---|---|
+| Cisco | IOS and IOS XE | `cisco_ios` |
+| Cisco | NX-OS | `cisco_nxos` |
+| Cisco | IOS XR | `cisco_iosxr` |
+| Cisco | ASA firewalls | `cisco_asa` |
+| Cisco | Wireless LAN controllers (AireOS) | `cisco_aireos` |
+| Juniper | Junos | `juniper_junos` |
+| Arista | EOS | `arista_eos` |
+| Fortinet | FortiGate (FortiOS) | `fortinet_fortios` |
+| Fortinet | FortiGate with VDOMs | `fortinet_fortios_vdom` |
+| Palo Alto | PAN-OS | `paloalto_panos` |
+| HPE Aruba | AOS-CX | `aruba_aoscx` |
+| HPE Aruba | AOS-S / ProCurve | `aruba_aoss` |
+| MikroTik | RouterOS | `mikrotik_routeros` |
+| Huawei | VRP | `huawei_vrp` |
+| F5 | BIG-IP (TMOS) | `f5_tmos` |
+| Siemens | RUGGEDCOM ROS | `siemens_ruggedcom_ros` |
+| Siemens | RUGGEDCOM ROX II | `siemens_ruggedcom_rox` |
+| Opengear | Console servers and Smart OOB | `opengear` |
+
+Missing one? Drivers are short YAML files. You can write or adjust them in the
+web GUI and test them against a real device before saving. See
+[Writing a driver](docs/reference.md#writing-a-driver).
+
+## Quick start
+
+You need Docker with the Compose plugin.
+
+**1. Get the code and build the image**
 
 ```sh
+git clone <repository-url> confvault
+cd confvault
 docker compose build
-cp .env.example .env
-docker run --rm confvault:latest keygen          # put the output in CONFVAULT_MASTER_KEY
-$EDITOR .env                                      # also set POSTGRES_PASSWORD
-# also set CONFVAULT_ADMIN_PASSWORD to create user "admin" on first start
-docker compose up -d                              # add --scale worker=3 for more workers
-curl -s http://127.0.0.1:8080/readyz              # API on port 8080 (127.0.0.1 by default)
-
-# default credentials (password read from the environment, never from argv)
-docker compose run --rm -T -e CONFVAULT_CRED_PASSWORD='...' -e CONFVAULT_CRED_ENABLE_PASSWORD='...' \
-  worker credential set default --username backup
-
-# devices
-docker compose run --rm -T -v "$PWD/devices.csv:/data/devices.csv:ro" worker device import devices.csv
-docker compose run --rm worker device list
 ```
 
-For HTTPS without a reverse proxy, set `CONFVAULT_TLS_SELF_SIGNED=true` (or
-your own certificate) in `.env`, then `mkdir -p data/tls && sudo chown 65532
-data/tls`. The container user needs to write there. Open `https://...:8080`.
+**2. Create your settings file**
 
-**Back up the master key.** Without it the stored credentials cannot be
-decrypted; config history is unaffected.
+```sh
+cp .env.example .env
+docker run --rm confvault:latest keygen
+```
 
-### Portable folder
+Open `.env` and set:
 
-All state lives next to `docker-compose.yml`:
-
-| Path | Contents |
+| Setting | What to put |
 |---|---|
-| `.env` | Settings, database password, master key |
-| `data/postgres/` | The database: devices, credentials (encrypted), config history |
-| `data/drivers/` | Your own driver YAML files (loaded automatically) |
-| `data/tls/` | HTTPS certificate and key, if used |
-| `data/git/` | Git export repository, if used (a cache: rebuilt from the database when lost) |
+| `CONFVAULT_MASTER_KEY` | The key printed by `keygen`. It encrypts device passwords: **keep a copy somewhere safe.** |
+| `POSTGRES_PASSWORD` | Any long random password for the database. |
+| `CONFVAULT_ADMIN_PASSWORD` | The password for the first login, user `admin`. |
+| `CONFVAULT_BIND` | `0.0.0.0` to open the web GUI from other machines. The default only allows this machine. |
 
-To move or back up an installation: `docker compose down`, copy the whole
-folder, then `docker compose up -d` on the new host. Copy only while stopped,
-and keep the same PostgreSQL major version (pinned to 17 in the compose file).
-For backups while running, use `docker compose exec postgres pg_dump -U confvault confvault`.
+**3. Start it**
 
-## Commands
+```sh
+docker compose up -d
+```
 
-| Command | Purpose |
-|---|---|
-| `serve` | Run the REST API (`--listen`, default `0.0.0.0:8080`) |
-| `serve --tls-cert C --tls-key K` / `--tls-self-signed` | Serve HTTPS directly (see [Built-in HTTPS](#built-in-https)) |
-| `worker` | Run forever: back up devices as they fall due (`--interval`, `--concurrency`) |
-| `user create NAME --role R` / `user set-password NAME` / `user list` | Local users (password from `CONFVAULT_USER_PASSWORD` or stdin) |
-| `credential set NAME --username U` / `credential list` | Credential sets; a set named `default` is used by devices without one |
-| `device import FILE.csv` | Add/update devices. Columns: `hostname,host,driver` + optional `transport,port,group,credential` |
-| `device list` / `trigger` / `enable` / `disable` / `reset-hostkey` | Inventory and scheduling |
-| `history HOST` / `show HOST [--version N]` / `diff HOST [--from N --to M]` | Config history |
-| `source list` / `source sync NAME [--dry-run]` | Inventory sources (created through the API) |
-| `openapi` | Print the REST API's OpenAPI document |
-| `worker --health-listen ADDR` | Also serve `GET /healthz` for liveness probes (`CONFVAULT_HEALTH_LISTEN`) |
-| `group list` / `group limit NAME N\|none` | Device groups; cap how many of a group are backed up at once |
-| `prune [--dry-run]` | Apply the retention policy now (workers also do this hourly) |
-| `secrets status` / `hide` / `keep` | Whether backups hide passwords and keys (see [Passwords in backups](#passwords-in-backups)) |
-| `secrets scrub [--dry-run]` | Re-apply the current secret rules to all stored history |
-| `git-export [--git-dir D]` | Run the Git export once now (`serve` does this every minute; `--git-dir`/`CONFVAULT_GIT_DIR`, default `data/git`) |
-| `migrate`, `keygen`, `drivers`, `check-driver FILE` | Utilities |
-| `run --inventory FILE.csv --out DIR` | One-off backup to files, no database |
+**4. Log in**
 
-Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
-`CONFVAULT_INTERVAL`, `CONFVAULT_CONCURRENCY`, `CONFVAULT_DRIVERS_DIR`,
-`CONFVAULT_SOURCES_DIR` (default `data/sources`), `RUST_LOG`.
+Open `http://<server>:8080` and sign in as `admin`.
 
-## How it works
+**5. Add your devices**
 
-- **Versions** are stored only when the cleaned config changes (SHA-256
-  compare). Contents are zstd-compressed and deduplicated across devices.
-  Diffs are computed on demand.
-- **Scheduling**: each worker claims due devices with
-  `SELECT ... FOR UPDATE SKIP LOCKED` and a lease. Workers never back up the
-  same device twice; if a worker dies, its devices are picked up when the lease
-  expires. Failed devices are retried after 1, 2, 4 ... minutes, capped at the
-  interval.
-- **SSH host keys** are trusted on first use and pinned. A different key fails
-  the backup until an operator runs `device reset-hostkey`.
-- **Passwords in backups** are hidden by default; see [below](#passwords-in-backups).
-- **Credentials** are encrypted with XChaCha20-Poly1305 using the master key
-  before reaching the database.
-- **Group concurrency limits** (Device groups page, `PUT /groups/{name}`):
-  cap how many devices of one group are backed up at the same time, across
-  all workers. For example, use it for a branch behind a slow link, or a site
-  whose small TACACS+ server can't take 200 logins at once. Devices over the
-  limit wait and are picked up as others finish; other groups are not held
-  back. While any limit exists, claims are serialized with a short database
-  lock (about 5 ms per claim with 50,000 devices and 400 limited groups).
-  Driver tests from the GUI do not count towards the limit.
-- **Retention** (Retention page, `PUT /settings/retention`): by default all
-  history is kept. Optional limits:
-  - remove versions older than N days, but keep each device's newest M;
-  - keep at most N versions per device;
-  - delete devices retired by an inventory source N days ago, with their history.
+1. **Credentials:** add the username and password Confvault uses to log in to your devices.
+2. **Devices:** add devices one by one, or use **Import CSV** (see [examples/devices.csv](examples/devices.csv)).
+3. Press **Back up now** on a device, or wait for the schedule (hourly by default).
 
-  The newest version of a device is never removed. About once an hour one
-  worker (a database lock keeps it to one) applies the policy in batches of
-  1,000 devices. It then frees stored contents no version uses any more,
-  including those left by deleted devices. Version numbers are not reused,
-  so pruned history leaves gaps; diffs compare with the newest older
-  version still stored.
+For HTTPS, more workers, Kubernetes and all other options, see the
+[reference](docs/reference.md).
 
 ## Passwords in backups
 
-By default every backup hides passwords, keys and SNMP communities before it
-is stored (they read `<removed>`), in three layers:
-
-1. **Driver rules:** each driver's `secrets` rules know its vendor's syntax.
-2. **Safety net:** on lines the driver left alone, the value after words
-   like `password`, `secret`, `passphrase`, `pre-shared-key` or `key-string`
-   (also `encrypted-password`, `password=...`) is hidden, on any vendor.
-3. **Warnings:** each backup is then scanned for lines that still look like a
-   secret: password hashes (`$1$`, `$6$`, `$9$` ...), Cisco type 7 strings,
-   private keys, FortiOS/Huawei/PAN-OS encrypted values and SNMP
-   communities. Only line numbers and the kind are recorded, never the
-   value. They show on the device page, the Overview and the device filter
-   *Possible secrets*, and a notification channel can send them
-   (*Possible unmasked secret*). A driver test shows them too.
-
-Hiding is pattern-based: a secret in a syntax no rule knows can still get
-through, which is what the warnings are for.
-
-**Cleaning history.** When a rule improves, *Passwords in backups → Clean
-history* (or `confvault secrets scrub`) rewrites every stored version with the
-current rules and deletes the old copies. Version numbers and dates stay. A
-Git export keeps its own history: delete `data/git/` to rebuild it clean.
-
-**Full backups with secrets.** An organisation that wants backups it can
-restore as they were can turn hiding off (*Passwords in backups*, `PUT
-/settings/secrets {"mask": false}` or `confvault secrets keep`; needs
-`settings:write`, recorded in the audit log). From the next backup on,
-secrets are stored in clear text: everyone with `configs:read`, the database
-and the Git export can read them, and stored configurations are not
-encrypted at rest. Warnings and history cleaning are off while secrets are
-kept. The one-off `run` mode has `--keep-secrets` for the same.
-
-## Web GUI
-
-`confvault serve` also serves the web GUI, at the same address as the API
-(`http://localhost:8080` in Docker Compose). It is built into the binary, so
-there is nothing else to deploy. It covers:
-
-- **Overview:** backup health, the latest configuration changes, devices failing now, and health per group.
-- **Devices:**
-  - Search and filters, scaling to tens of thousands of devices.
-  - Add, edit and CSV import.
-  - Back up now, pause or resume, and forget a host key.
-- **Device history:** every stored version, a configuration viewer with search, copy and download, and a diff between any two versions.
-- **Inventory sources:**
-  - Forms for NetBox, LibreNMS, CSV, YAML and MySQL.
-  - Sync now, and a preview of what a sync would change.
-  - The last sync report, and the webhook URL to give NetBox.
-- **Credentials, users, roles** (with device-group scoping), **API keys**, **SSO group mappings**, the **audit log** and **drivers**.
-- **Light and dark** themes (following the system by default), and layouts that work on a phone.
-
-The GUI shows only what the signed-in user may do. A role limited to some
-device groups sees only those devices. It uses the same API, with a session
-cookie and CSRF header; every action is also available to API clients.
-
-Security headers are sent on every response: a strict Content Security
-Policy (no inline or third-party scripts), `nosniff`, `frame-ancestors 'none'`
-and `Referrer-Policy: same-origin`. Fonts are bundled, so the GUI makes no
-requests to other sites.
-
-## REST API
-
-Base path `/api/v1`; the OpenAPI 3 document is at `/api/v1/openapi.json`.
-`/healthz` (liveness) and `/readyz` (database reachable) need no login.
-
-| Area | Endpoints |
-|---|---|
-| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`, `GET /auth/sso`, `GET /auth/oidc/login` |
-| Devices | `GET/POST /devices`, `GET/PUT/DELETE /devices/{hostname}`, `POST /devices/{hostname}/backup`, `POST /devices/{hostname}/reset-host-key`, `POST /devices/import` (CSV) |
-| Configs | `GET /devices/{hostname}/versions`, `GET /devices/{hostname}/versions/{n or latest}`, `GET /devices/{hostname}/diff?from=&to=` |
-| Credentials | `GET /credentials`, `PUT/DELETE /credentials/{name}` (secrets are write-only) |
-| Admin | `/users`, `/roles`, `/permissions`, `/sso/group-mappings`, `/api-keys` |
-| Dashboard | `GET /overview` (counts, groups, recent changes, failures; scoped to the caller's groups) |
-| Sources | `GET/POST /sources`, `GET/PUT/DELETE /sources/{id}`, `POST /sources/{id}/sync`, `POST /sources/{id}/preview`, `POST /sources/{id}/webhook` |
-| Drivers | `GET /drivers`, `GET/PUT/DELETE /drivers/{name}`, `POST /drivers/validate`, `POST /drivers/test` |
-| Groups | `GET /groups` (device, running and waiting counts), `PUT /groups/{name}` (`max_concurrent`, `null` removes it) |
-| Settings | `GET/PUT /settings/retention`, `POST /settings/retention/preview`, `POST /settings/retention/run`, `GET/PUT /settings/secrets`, `POST /settings/secrets/scrub[?dry_run=true]` |
-| Notifications | `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST /notifications/channels/{id}/test` |
-| Git export | `GET/PUT /settings/git`, `POST /settings/git/ssh-key`, `DELETE /settings/git/host-key`, `POST /settings/git/run` |
-| System | `GET /audit`, `GET /version` (no login needed) |
-
-**Authentication**
-
-- Browsers: `POST /auth/login` (or SSO) sets an HttpOnly session cookie.
-  State-changing requests made with the cookie must send the header
-  `X-Confvault-Csrf: 1` (CSRF protection).
-- Scripts: `Authorization: Bearer cvk_...` with an API key from
-  `POST /api-keys`. The key is shown once, stored only as a hash, can be
-  narrowed to some permissions and given an expiry, and never exceeds its
-  owner's current rights.
-- After 10 failed password logins for a username within 15 minutes, further
-  attempts are refused for the rest of the window.
-
-**Roles and permissions**
-
-Built-in roles: `admin` (everything), `operator` (devices, backups, configs,
-audit) and `viewer` (read devices and configs). Admins can create custom roles
-from these permissions and optionally limit them to device groups:
-
-| Permission | Allows | Group-limited |
-|---|---|---|
-| `devices:read` | List and view devices | yes |
-| `devices:write` | Add, edit, import, delete devices; reset host keys | yes |
-| `devices:backup` | Trigger backups | yes |
-| `configs:read` | View stored configs and diffs | yes |
-| `credentials:read` / `credentials:write` | List / manage credential sets | no |
-| `drivers:read` | List and view drivers | no |
-| `drivers:write` | Create, customize, revert and test drivers (admin role only by default) | no |
-| `users:manage` | Users, roles, SSO mappings, all API keys | no |
-| `settings:write` | Change the retention policy, prune now, set group concurrency limits, configure Git export and notification channels (admin role only by default) | no |
-| `audit:read` | Read the audit log | no |
-
-Devices in groups a user cannot read are reported as not found. The last
-user able to manage users cannot be disabled, demoted or deleted.
-
-**Single sign-on (OIDC)**
-
-Set `CONFVAULT_PUBLIC_URL` and the `CONFVAULT_OIDC_*` variables (see
-`.env.example`), and register the redirect URI
-`<public URL>/api/v1/auth/oidc/callback` at the identity provider.
-
-- **Okta**: create an OIDC Web app; issuer `https://<org>.okta.com` (or your
-  authorization server); add a `groups` claim and `CONFVAULT_OIDC_SCOPES=profile email groups`.
-- **Authentik**: create an OAuth2/OpenID provider and application; issuer
-  `https://<authentik>/application/o/<slug>/`; groups are sent in the `groups` claim.
-
-SSO users are created on first login. Map IdP groups to roles with
-`PUT /api/v1/sso/group-mappings` (`[{"group_name": "netops", "role": "operator"}]`);
-roles from mappings are re-synced at every SSO login, roles assigned by an
-admin are kept. SSO accounts are never linked to existing local accounts.
-
-**Audit log**
-
-Every login (successful or not), logout and change is recorded with actor,
-target, client IP and details; read it with `GET /api/v1/audit`.
-
-## Inventory sources
-
-Instead of (or as well as) adding devices by hand, Confvault can keep its
-inventory in step with a source of truth. Any number of sources can be
-configured, including several NetBox instances. Workers sync each source on
-its own schedule (`interval_secs`, default 15 minutes), sharing the work
-through leases like backups.
-
-| Kind | Reads | Secret (`secret` field, stored encrypted) |
-|---|---|---|
-| `netbox` | `/api/dcim/devices/` (NetBox 4.x; 3.x works), paged concurrently | API token |
-| `librenms` | `/api/v0/devices` | API token |
-| `csv` / `yaml` | A file in `data/sources/`, or an `https://` URL | none |
-| `mysql` | Your own `SELECT` on a MySQL/MariaDB database, in a read-only transaction | Connection URL (use a read-only account) |
-
-How a sync applies the list:
-
-- **New** devices are added and **changed** ones updated. Devices that come back are **restored**.
-- **Missing** devices are **retired**: backups stop, but their history is kept. A retired device can then be deleted by hand.
-- Devices owned by a source are **read-only** in the API: change them in the source. Only `enabled` can be switched locally.
-- A name already used by a local device, or by another source, is **skipped** and never taken over.
-- **Safety brake:** a sync that returns no usable devices, or that would retire more than `max_retire_percent` (default 50%) of the source's devices, is refused and the source is marked failed. This usually means a broken filter.
-- Each sync stores a **report**: added, updated, restored, retired, unchanged, and skipped devices with the reason for each, plus platforms that have no driver mapping. `POST /sources/{id}/preview` builds the same report without changing anything.
-- Deleting a source keeps its devices as ordinary local devices.
-
-**Driver mapping.** The platform (NetBox platform slug, LibreNMS `os`, or the
-`driver`/`platform` column) is matched, ignoring case, against these in order:
-
-1. the source's `driver_map`;
-2. an existing driver name;
-3. built-in aliases such as `ios`, `iosxe`, `nxos`, `junos`, `eos`, `fortios` and `fortigate`;
-4. `default_driver`.
-
-Devices that still don't match are skipped and listed under `unmapped_platforms`.
-
-**Settings for every kind** (in `config`): `driver_map`, `default_driver`,
-`default_group`, `default_credential`, `transport`, `port`. Unknown settings
-are rejected, and the error lists the allowed ones.
-
-**NetBox settings:**
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `url` | (required) | NetBox base URL |
-| `filters` | `{"status": "active"}` | Same filters as the NetBox API: `site`, `role`, `tag`, `tenant`, `platform`, `cf_<name>`, and so on. A value can be a list. |
-| `host_field` | `primary_ip` | Also `primary_ip4`, `primary_ip6`, `oob_ip`, `name` or `cf:<field>`. The `/len` mask is stripped. |
-| `group_field` | `site` | Also `region`, `location`, `tenant`, `role`, `none` or `cf:<field>` |
-| `driver_field` | `platform` | Or `cf:<field>` |
-| `credential_field` / `port_field` | (none) | `cf:<field>` naming a credential set or port per device |
-| `token_scheme` | `Token` | `Bearer` for NetBox 4.5+ v2 tokens |
-| `verify_tls` | `true` | Whether to check NetBox's TLS certificate |
-| `page_size` | `1000` | Devices fetched per API request |
-
-**NetBox webhook (optional).** Set a `webhook_secret` on the source. Then, in
-NetBox, add a webhook to `POST https://<confvault>/api/v1/sources/<id>/webhook`
-with the same secret, and an event rule for device changes. Signed
-deliveries (`X-Hook-Signature`) start a sync within 10 seconds, and bursts
-are coalesced.
-
-**LibreNMS settings:**
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `url` | (required) | LibreNMS base URL |
-| `query_type`, `query` | (none) | Device filter, e.g. `os` + `ios` |
-| `hostname_field` | `sysName` | Falls back to `hostname` |
-| `host_field` | `hostname` | Or `ip` |
-| `group_field` | `location` | Or `type`, `os`, `none` |
-| `include_disabled`, `include_ignored` | `false` | Whether to include those devices |
-| `verify_tls` | `true` | Whether to check LibreNMS's TLS certificate |
-
-**CSV and YAML settings:** `path` (relative, inside the sources dir) or
-`url`. Columns or keys: `hostname`, `host`, `driver` or `platform`, plus
-optional `group`, `credential`, `port`, `transport`.
-
-**MySQL settings:** `query`, a `SELECT` whose columns use those same
-names. Write `device_group` instead of `group`, which is a reserved word in
-MySQL.
-
-Example: back up the active Cisco and Arista devices in two NetBox sites:
-
-```bash
-curl -X POST https://confvault.example.com/api/v1/sources \
-  -H "Authorization: Bearer $CONFVAULT_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"name": "netbox-prod", "kind": "netbox", "secret": "<netbox token>",
-       "config": {"url": "https://netbox.example.com",
-                  "filters": {"status": "active", "site": ["dc1", "dc2"], "platform": ["ios", "eos"]},
-                  "credential_field": "cf:backup_credential"}}'
-```
-
-Permissions: `sources:read` (admin, operator) and `sources:write` (admin).
-
-## Built-in HTTPS
-
-`confvault serve` can terminate TLS itself, so traffic is encrypted all the
-way to Confvault without a reverse proxy:
-
-| Option (environment) | Meaning |
-|---|---|
-| `--tls-cert`, `--tls-key` (`CONFVAULT_TLS_CERT`, `CONFVAULT_TLS_KEY`) | PEM certificate chain and private key. Checked every 30 s and reloaded when they change, so renewals (cert-manager, ACME clients) need no restart. A broken renewal keeps the old certificate and logs a warning |
-| `--tls-self-signed` (`CONFVAULT_TLS_SELF_SIGNED`) | Create a certificate once in `--tls-dir` (default `data/tls`, so it moves with the folder). It is valid 825 days, the most Apple devices accept, and is replaced at startup a month before it expires. It covers the `CONFVAULT_PUBLIC_URL` host, `localhost` and `127.0.0.1` |
-| `--tls-pq prefer\|require` (`CONFVAULT_TLS_PQ`) | `prefer` (default): `X25519MLKEM768` first, then X25519 and NIST curves; TLS 1.3 and 1.2. `require`: TLS 1.3 with `X25519MLKEM768` only. Clients without it are refused |
-
-With TLS on, responses carry `Strict-Transport-Security` and session cookies
-are `Secure`. HTTP/2 is supported. The Account page shows how the browser's
-own connection is protected. `GET /api/v1/connection` returns the same:
-protocol, key exchange and whether it is post-quantum. Current Chrome, Edge
-and Firefox negotiate `X25519MLKEM768`; Chromium 148 did so in testing.
-
-## Git export
-
-PostgreSQL stays the store of record. Git export adds a copy of the history
-in a Git repository, for browsing with Git tools, `git blame`, pull-request
-reviews, or CI checks on configs. Turn it on in **Settings > Git export**.
-
-- **Layout:** one file per device, in a folder per group:
-  `<group>/<hostname>`. Characters other than letters, digits and `._-@+=,`
-  become `_`.
-- **Commits:** one per config version, dated when the backup was taken,
-  e.g. `core-sw1: +3 -1 lines`, with `Confvault-Device`, `Confvault-Seq` and
-  `Confvault-Version` trailers. When a device leaves the inventory or
-  changes group, an `Inventory:` commit removes or moves its file.
-- **Schedule:** `confvault serve` checks every minute, or at once with
-  **Export now**. Only one process exports at a time (a database lock), so
-  any number of API replicas is fine. Versions are exported 30 seconds after
-  they are saved, so none is skipped while a save is still committing.
-- **Remote** (optional): `ssh://…`, `user@host:path` or `https://…`; other
-  transports (`file://`, `ext::`) are refused.
-  - **SSH:** Confvault creates an Ed25519 deploy key. Add its public key to
-    the repository with write access. The private key is encrypted with the
-    master key in the database. The server's host key is trusted on first
-    connection and refused if it later changes; **Trust new host key**
-    resets it.
-  - **HTTPS:** a token (and user name), stored encrypted. It goes to Git
-    in the environment, scoped to the remote's host, never on a command line.
-    For a private CA, set `GIT_SSL_CAINFO` (e.g. `/data/tls/git-ca.pem`).
-  - Push to an empty repository or a new branch. A remote with only
-    commits Confvault can build on (such as an initial README) works too.
-    Confvault never force-pushes: if the branch has diverged, the export
-    stops with an error until it is fixed.
-- **Rebuildable:** what has been exported is read from the commits
-  themselves, not the database. A lost `data/git/` is rebuilt, from the
-  remote if there is one (nothing is exported twice), otherwise from the
-  history the database still holds.
-- **Retention:** pruning does not rewrite Git history. Versions exported
-  before they were pruned stay in Git, so Git can keep longer history than
-  the database.
-- **Secrets:** Git and SSH run with a clean environment, so the database
-  URL and master key never reach them. Exported configs contain whatever the
-  driver stored. Drivers strip secrets they know about, but treat the
-  repository as sensitive.
-- **Speed** (50,000 devices in 25 groups, 9 KB configs): the first export
-  of 100,000 versions took 161 s and made a 114 MB repository; a run with
-  nothing new takes 0.3 s; 500 changes (1% of devices) take 1.1 s. Groups of
-  many thousand devices make commits slower (about 220 per second with
-  5,000 in one folder).
-
-Needs the `git` program and an SSH client. The container image has both;
-for a host install, install `git` and `openssh-client`. In Docker Compose, create
-`data/git` writable by the container: `mkdir -p data/git && sudo chown 65532 data/git`.
-
-## Notifications
-
-Add channels under **Settings > Notifications**. Each channel chooses:
-
-- **Events:**
-  - **Backup failing:** once per outage, when a device has failed N times in
-    a row (N per channel, default 3). It does not repeat on every retry.
-  - **Backup recovered:** when a device that was alerted on backs up again.
-  - **Configuration changed:** each new version, with a link to its diff.
-    A device's first backup is not a change.
-- **Device groups:** all, or a list (for example a channel per region).
-- **Destination:**
-
-| Kind | Settings | Sends |
-|---|---|---|
-| Email | Mail server, STARTTLS / TLS / none, optional login, From, up to 50 recipients | Plain-text mail |
-| Slack | Incoming-webhook URL | `mrkdwn` text with links |
-| Teams | URL of a Teams *Workflows* "Post to a channel when a webhook request is received" flow | An Adaptive Card |
-| Webhook | Any `http(s)` URL, optional signing secret | JSON: `{source, test, summary, events: [{id, kind, hostname, group, failures, error, version, lines_added, lines_removed, at, url}]}` |
-
-How delivery works:
-
-- **Digests.** `confvault serve` collects events for 15 seconds and sends
-  one message per channel. A burst of 500 changes is one message. It lists
-  the first 25 events, failures first, and counts the rest. Webhooks get
-  every event.
-- **Nothing lost.** An event is written in the same database transaction
-  as the backup result it describes, and only while some enabled channel
-  would send it. Each channel keeps its own position, so one broken channel
-  does not hold back others. Only one API replica delivers at a time.
-- **Retries.** A failed delivery is retried after 30 s, 1, 2, 4… up to 30
-  minutes. Saving the channel retries at once. Events still undelivered
-  after a day are dropped, with the error recorded. The last 30 days of
-  deliveries are shown per channel; **Send test** checks a channel.
-- **New and re-enabled channels** start from now, not with a backlog.
-- **Links** go to the GUI when `CONFVAULT_PUBLIC_URL` is set.
-- **Secrets.** Webhook URLs (Slack's and Teams' are credentials), signing
-  secrets and SMTP passwords are encrypted with the master key, never
-  returned by the API, and kept out of error messages and the audit log.
-- **Signatures** (webhooks with a signing secret): headers
-  `X-Confvault-Timestamp: <unix time>` and
-  `X-Confvault-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
-  Check the timestamp is recent to stop replays.
-- **Redirects are not followed**, so a webhook cannot be bounced to
-  another host with its payload.
-- Outbound HTTPS and SMTP over TLS use the same rustls/aws-lc-rs stack as
-  the rest of Confvault, offering `X25519MLKEM768`.
-
-Email was tested against a local SMTP server, and webhooks against a local
-receiver. The Slack and Teams formats follow their documented webhook
-payloads but have not been tested against the real services.
-
-## Post-quantum cryptography
-
-- **SSH key exchange** prefers the hybrid post-quantum algorithms
-  `mlkem768x25519-sha256` (OpenSSH 10 default) and `sntrup761x25519-sha512`
-  (OpenSSH 9.0+), which protect recorded sessions against future quantum
-  decryption ("harvest now, decrypt later"). They are used automatically when
-  a device supports them; otherwise Confvault falls back to curve25519, NIST
-  ECDH and DH groups, then legacy algorithms for old gear.
-- **Inbound HTTPS** (built-in TLS, above) offers hybrid `X25519MLKEM768`
-  first and can require it.
-- **Git export over SSH** uses the container image's OpenSSH 10, which
-  negotiates `mlkem768x25519-sha256` with servers that support it (OpenSSH
-  9.9 or later). Over HTTPS, Debian's Git uses GnuTLS,
-  which does not offer ML-KEM yet.
-- **Outbound HTTPS** (OIDC discovery and token calls, notifications, and
-  SMTP over TLS) uses the same
-  aws-lc-rs provider, offering `X25519MLKEM768` to servers that support it.
-- **Database TLS** (when `DATABASE_URL` uses `sslmode=require`) uses rustls
-  with aws-lc-rs, which offers hybrid `X25519MLKEM768`. It is only negotiated
-  if the PostgreSQL server's OpenSSL supports it (OpenSSL 3.5+).
-- **Credentials at rest** use a 256-bit symmetric key, which keeps a 128-bit
-  security margin against known quantum attacks.
-- **Not post-quantum yet:** SSH host-key and user authentication signatures
-  (Ed25519/RSA/ECDSA), as in OpenSSH itself. PQ signatures are not yet
-  standardised for SSH.
-
-## Kubernetes (Helm)
-
-The chart in `deploy/helm/confvault` runs:
-- **API + GUI** as a Deployment, 2 replicas by default.
-- **Backup workers** as a separate Deployment.
-- **Optionally a single-instance PostgreSQL.**
-
-```sh
-docker build -t registry.example.com/confvault:0.1.0 . && docker push registry.example.com/confvault:0.1.0
-helm install confvault deploy/helm/confvault -n confvault --create-namespace \
-  --set image.repository=registry.example.com/confvault \
-  --set masterKey="$(docker run --rm registry.example.com/confvault:0.1.0 keygen)" \
-  --set postgresql.password='choose-one' \
-  --set admin.password='choose-another' \
-  --set ingress.enabled=true --set ingress.host=confvault.example.com \
-  --set config.publicUrl=https://confvault.example.com
-```
-
-Keep the master key somewhere outside the cluster. For production, put the
-secrets in your own Secret (`existingSecret`, keys named below) rather than in
-`--set`, and use a managed PostgreSQL or an operator with backups
-(`postgresql.enabled=false`, `database.url=...`).
-
-| Setting | Default | Notes |
-|---|---|---|
-| `existingSecret` | | Keys: `CONFVAULT_MASTER_KEY`, `DATABASE_URL`, optional `CONFVAULT_ADMIN_PASSWORD`, `CONFVAULT_OIDC_CLIENT_SECRET`, and `POSTGRES_PASSWORD` with the bundled database |
-| `api.replicas` | 2 | Stateless; sessions live in PostgreSQL. A PodDisruptionBudget keeps one up |
-| `worker.replicas` × `worker.concurrency` | 1 × 200 | Devices backed up at the same time. Add replicas to scale out |
-| `worker.deviceTimeout` | 300 | The pod's termination grace period is this + 30 s, so in-flight backups finish on rollout |
-| `config.oidc.*` | | Single sign-on; needs `config.publicUrl` |
-| `drivers` | `{}` | File name → YAML, mounted as the drivers directory. Drivers made in the GUI need nothing here |
-| `sources.files` / `sources.existingClaim` | | Files for CSV/YAML inventory sources |
-| `tls.enabled`, `tls.secretName`, `tls.pq` | false | HTTPS on the API pods themselves. `secretName`: a `kubernetes.io/tls` Secret (e.g. from cert-manager; renewals are picked up live). Empty: each pod makes a self-signed certificate. Probes switch to HTTPS. Point the ingress at the pods over HTTPS (ingress-nginx: `nginx.ingress.kubernetes.io/backend-protocol: HTTPS`) |
-| `gitExport.sizeLimit`, `gitExport.caConfigMap` | 5Gi, "" | Each API pod's Git export repository (an emptyDir: with more than one replica, set a remote so pods continue each other's work). `caConfigMap`: a ConfigMap with `ca.crt` for an HTTPS remote signed by a private CA |
-| `networkPolicy.enabled` | false | API reachable only from the ingress controller and the namespace; workers accept no connections; database only from Confvault |
-
-How the pieces behave in a cluster:
-
-- **Hardened pods.** Containers run as non-root with a read-only root
-  filesystem, no capabilities and the default seccomp profile, and no service
-  account token.
-- **Rolling restarts.** Pods restart automatically when their Secret or files
-  change.
-- **Probes:**
-  - API: liveness on `/healthz`, readiness on `/readyz` (database reachable).
-  - Workers serve `/healthz` on port 8081 (`CONFVAULT_HEALTH_LISTEN`). It
-    fails only if the backup loop stalls, so a database outage does not
-    restart workers; they keep retrying.
-- **Tested on** a kind cluster (Kubernetes 1.37) with network policies on:
-  install and upgrade, a real backup from inside the cluster, the network
-  rules, worker rollout, and recovery after the database pod restarts. Not
-  yet tested on a managed cloud cluster or with an ingress controller.
-  The `tls.*` settings were checked with `helm lint` and rendering only;
-  built-in HTTPS itself was tested outside Kubernetes.
-- **Start order doesn't matter.** Processes wait up to `CONFVAULT_DB_WAIT`
-  seconds (default 60) for PostgreSQL, and any number of replicas can start
-  together: database migrations take a lock.
-
-## One-off mode in Docker (no database)
-
-```sh
-docker build -t confvault .
-docker run --rm \
-  -e CONFVAULT_USERNAME=backup -e CONFVAULT_PASSWORD='...' \
-  -v "$PWD/devices.csv:/data/devices.csv:ro" \
-  -v "$PWD/backups:/data/backups" \
-  confvault run --inventory devices.csv --out backups
-```
-
-The image is Debian 13 slim with the binary, plus `git` and an SSH client
-for Git export. It runs as a non-root user (UID 65532): the mounted `backups` directory must be writable by it
-(`chown 65532 backups`).
-
-## Writing a driver
-
-A driver can come from three places. Later ones replace earlier ones with the
-same `name`:
-
-1. **Built-in:** compiled into the binary.
-2. **File:** YAML files in `--drivers-dir` / `CONFVAULT_DRIVERS_DIR` (`data/drivers/` in Docker Compose).
-3. **Saved in the GUI or API:** stored in PostgreSQL.
-
-**In the GUI** (Drivers page, needs `drivers:write`):
-- Open a driver to edit it. Saving a built-in or file driver creates a customized copy, and *Revert* goes back to the original.
-- *New driver* starts from a template.
-- The editor checks the YAML as you type.
-- *Test against a device* runs the draft once with that device's credentials and shows the exact snapshot it would store, after cleanup and secret rules. Nothing is saved, and the test needs `devices:backup` on the device's group.
-- Every API server and worker picks up a saved driver within 10 seconds, with no restart.
-- Saves, reverts and tests are written to the audit log.
-
-A driver decides which commands are sent to every device that uses it, with
-privileged credentials, so treat `drivers:write` like administrator access.
-
-The same works over the API: `PUT /drivers/{name}` with `{"yaml": "..."}`.
-
-```yaml
-name: my_vendor               # [A-Za-z0-9_-]
-description: My Vendor OS
-prompt: '^[\w.-]+[#>]\s?$'    # regex for the prompt line
-comment: '! '                 # prefix for section headers in the snapshot
-pager:                        # optional: answer "--More--" prompts
-  pattern: '^\s*--More--\s*$'
-  send: ' '
-enable:                       # optional: privilege escalation
-  when: '>\s?$'               # prompt meaning "not privileged yet"
-  command: enable
-  password_prompt: '^[Pp]assword:\s?$'
-login_answers:                # optional: questions before the first prompt
-  - pattern: '(?i)press any key to continue'
-    send: ''                  # a line to send; empty = just Enter
-pre_commands: [terminal length 0]      # output discarded
-commands:
-  - show version
-  - cmd: config global                 # a mode switch:
-    changes_prompt: true               #   wait for any prompt, use it from now on
-    save: false                        #   and keep its output out of the snapshot
-  - cmd: show running-config
-    cleanup:                           # rules for this command's output only
-      - pattern: '^! Last configuration change'   # no replace = drop the line
-cleanup: []                            # rules for the whole snapshot
-secrets:                               # applied last
-  - pattern: '^(snmp-server community) \S+'
-    replace: '$1 <removed>'
-exit: exit
-```
-
-Patterns use Rust `regex` syntax in multi-line mode (`^`/`$` match per line).
-It runs in linear time, so a bad pattern cannot hang a backup; lookaround and
-backreferences are not supported.
-
-## Known limitations
-
-- The one-off `run` mode (no database) does not pin SSH host keys.
-- Built-in HTTPS has no client-certificate (mTLS) authentication and no HTTP-to-HTTPS redirect port.
-- Single OIDC provider per installation.
-- The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
-- Login throttling is per username, so repeated wrong passwords can lock a user out for 15 minutes. SSO logins are not affected.
-- Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
-- `confvault drivers` and the one-off `run` mode see only built-in and file drivers, not those saved in the database.
-- `fortinet_fortios` is for FortiGates without VDOMs; use `fortinet_fortios_vdom` for multi-VDOM ones. The Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
-- MikroTik: put `+ct` after the username in the credential set (e.g. `backup+ct`) to turn off colours and terminal detection.
-- Aruba AOS-S: the backup account should log in as manager; an enable step that asks for a username is not supported.
-- F5 BIG-IP: the driver sets the backup user's tmsh preference `pager disabled display-threshold 0`. `show running-config` covers the partition the user starts in.
-- Cisco AireOS: some controllers ask for the username again after SSH login; the driver answers that from the credential set.
-- RUGGEDCOM ROS: SSH opens the menu; the driver presses Ctrl-S for the shell and reads `config.csv`, so the account needs admin access. In sections with a password, key or community column, all value rows are hidden, including RADIUS/TACACS+ server addresses there.
-- Opengear: one driver for Opengear OS (`ogcli export`) and the older CM7100/ACM/IM range (`config -g config`); use an account with shell access that can run them (root or an admin-group user).
-
-## Development
-
-```sh
-docker run -d --name confvault-dev-pg -e POSTGRES_USER=confvault -e POSTGRES_PASSWORD=devpass \
-  -e POSTGRES_DB=confvault -p 127.0.0.1:55432:5432 postgres:17-alpine
-DATABASE_URL=postgres://confvault:devpass@127.0.0.1:55432/confvault cargo test
-cargo clippy --all-targets
-```
-
-Database tests create a throwaway database each and are skipped when
-`DATABASE_URL` is unset.
-
-Web GUI (Node 22):
-
-```sh
-cd web
-npm install
-npm run dev        # Vite on :5173, proxying /api to a `confvault serve` on :8080
-npm run build      # writes web/dist, which the next cargo build embeds
-```
-
-After changing the API, regenerate the TypeScript types from the OpenAPI
-document so the GUI cannot drift from the server:
-
-```sh
-cargo run -q -- openapi > web/openapi.json && (cd web && npm run gen:api)
-```
-
-Without `web/dist` the binary still builds; `/` then explains how to build
-the GUI. The Docker image always builds it.
+Out of the box, Confvault replaces passwords, keys and SNMP communities with
+`<removed>` before a configuration is stored. That way backups can be shared
+and compared without exposing credentials.
+
+If your organisation needs full backups that can be restored exactly,
+an administrator can switch this off under **Passwords in backups**. The
+change is recorded in the audit log. Details:
+[Passwords in backups](docs/reference.md#passwords-in-backups).
+
+## Documentation
+
+Everything else is in the [reference](docs/reference.md):
+
+- [Commands](docs/reference.md#commands) and the [REST API](docs/reference.md#rest-api)
+- [Inventory sources](docs/reference.md#inventory-sources): NetBox, LibreNMS, CSV, YAML, MySQL
+- [HTTPS](docs/reference.md#built-in-https), [Git export](docs/reference.md#git-export) and [notifications](docs/reference.md#notifications)
+- [Moving or backing up an installation](docs/reference.md#portable-folder)
+- [Kubernetes (Helm)](docs/reference.md#kubernetes-helm)
+- [Known limitations](docs/reference.md#known-limitations)
+- [Development](docs/reference.md#development): building from source and running the tests
 
 ## License
 

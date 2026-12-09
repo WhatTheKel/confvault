@@ -4594,7 +4594,7 @@
         "properties": {
           "config": {
             "type": "object",
-            "description": "Kind-specific settings; see the README. Never put secrets here.",
+            "description": "Kind-specific settings; see docs/reference.md. Never put secrets here.",
             "additionalProperties": {},
             "propertyNames": {
               "type": "string"

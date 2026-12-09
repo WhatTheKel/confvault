@@ -1551,7 +1551,7 @@ export interface components {
             syncing: boolean;
         };
         SourceBody: {
-            /** @description Kind-specific settings; see the README. Never put secrets here. */
+            /** @description Kind-specific settings; see docs/reference.md. Never put secrets here. */
             config?: {
                 [key: string]: unknown;
             };

@@ -31,7 +31,7 @@ struct SourceBody {
     name: String,
     /// `netbox`, `librenms`, `csv`, `yaml` or `mysql`.
     kind: String,
-    /// Kind-specific settings; see the README. Never put secrets here.
+    /// Kind-specific settings; see docs/reference.md. Never put secrets here.
     #[serde(default = "empty_object")]
     #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     config: serde_json::Value,
