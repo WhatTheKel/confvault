@@ -568,6 +568,25 @@ mod tests {
     fn builtin_drivers_mask_secrets() {
         let drivers = Drivers::builtin().unwrap();
         let cases: &[(&str, &str, &str)] = &[
+            // Cisco IOS: seen unmasked on a real device.
+            ("cisco_ios", " server-private 10.0.0.9 key 7 0822455D0A16", " server-private 10.0.0.9 key 7 <removed>"),
+            ("cisco_ios", " ppp pap sent-username u@isp password 7 0822455D0A16", " ppp pap sent-username u@isp password 7 <removed>"),
+            ("cisco_ios", "ip ftp password 7 0822455D0A16", "ip ftp password 7 <removed>"),
+            ("cisco_ios", " ppp chap password 0 Plain1", " ppp chap password 0 <removed>"),
+            ("cisco_ios", "crypto isakmp key 6 Psk1 address 10.0.0.2", "crypto isakmp key <removed> address 10.0.0.2"),
+            ("cisco_ios", " pre-shared-key address 10.0.0.2 key Psk2", " pre-shared-key address 10.0.0.2 key <removed>"),
+            ("cisco_ios", " ip ospf message-digest-key 1 md5 7 Ospf1", " ip ospf message-digest-key 1 md5 7 <removed>"),
+            ("cisco_ios", " ip ospf authentication-key 7 Ospf2", " ip ospf authentication-key 7 <removed>"),
+            ("cisco_ios", " standby 1 authentication md5 key-string 7 Hsrp1", " standby 1 authentication md5 key-string 7 <removed>"),
+            ("cisco_ios", "snmp-server user u1 G1 v3 auth sha AuthPw priv aes 128 PrivPw", "snmp-server user u1 G1 v3 auth sha <removed> priv aes 128 <removed>"),
+            ("cisco_ios", "ntp authentication-key 1 md5 NtpKey 7", "ntp authentication-key 1 md5 <removed> 7"),
+            ("cisco_ios", " wpa-psk ascii 0 WifiPw", " wpa-psk ascii 0 <removed>"),
+            // Must stay as they are.
+            ("cisco_ios", "service password-encryption", "service password-encryption"),
+            ("cisco_ios", "key chain OSPF", "key chain OSPF"),
+            ("cisco_ios", " key 1", " key 1"),
+            ("cisco_ios", "aaa authentication login default group TAC local", "aaa authentication login default group TAC local"),
+            ("cisco_ios", "security passwords min-length 8", "security passwords min-length 8"),
             ("paloalto_panos", "        phash $5$abc$def;", "        phash <removed>;"),
             ("paloalto_panos", "    key -AQ==Zm9vYmFy;", "    key <removed>;"),
             ("paloalto_panos", "  pre-shared-key {", "  pre-shared-key {"),

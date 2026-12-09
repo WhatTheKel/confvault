@@ -35,7 +35,9 @@ secrets:
   - pattern: '^((?:tacacs|radius)-server .*\bkey(?: \d+)?) \S+'
     replace: '$1 <removed>'
   # Indented secrets with an optional encryption type, e.g. " password 7 0822...".
-  - pattern: '^(\s+(?:key-string|password|pre-shared-key)(?: [0-9])?) \S+'
+  - pattern: '^(\s+(?:key-string|password)(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+pre-shared-key(?: [0-9])?) \S+$'
     replace: '$1 <removed>'
   # " key 7 ABC" (typed) and " key MyKey" (plain), but not key-chain ids like " key 1".
   - pattern: '^(\s+key [0-9]) \S+'
@@ -43,5 +45,32 @@ secrets:
   - pattern: '^(\s+key) [^0-9\s]\S*$'
     replace: '$1 <removed>'
   - pattern: '^(\s*neighbor \S+ password(?: \d+)?) \S+'
+    replace: '$1 <removed>'
+  # Anywhere in a line: "password 7 ...", "secret 5 ..." (ip ftp password,
+  # ppp pap sent-username x password, isis password ...). Not
+  # "service password-encryption" (no space after the keyword).
+  - pattern: '\b((?:password|secret)(?: [0-9]{1,2})?) \S+'
+    replace: '$1 <removed>'
+  # " key 7 ..." after other words ("server-private 10.0.0.9 key 7 ..."),
+  # but not "message-digest-key 1 md5".
+  - pattern: '(^|\s)(key [0-9]) \S+'
+    replace: '$1$2 <removed>'
+  - pattern: '\b(key-string(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '\b(message-digest-key \d+ md5(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*ip ospf authentication-key(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(crypto isakmp key)(?: [0-9])? \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*pre-shared-key (?:local |remote )?(?:[0-9] )?(?:address \S+ (?:\S+ )?)?key(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*?\bauth \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*\bpriv(?: 3des| des| aes \d+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(ntp authentication-key \d+ md5) \S+'
+    replace: '$1 <removed>'
+  - pattern: '\b(wpa-psk (?:ascii|hex)(?: [0-9])?) \S+'
     replace: '$1 <removed>'
 exit: exit
