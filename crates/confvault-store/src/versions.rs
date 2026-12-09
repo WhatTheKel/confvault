@@ -233,7 +233,7 @@ pub(crate) fn decompress(data: &[u8]) -> Result<String> {
     String::from_utf8(bytes).map_err(|e| StoreError::Corrupt(e.to_string()))
 }
 
-fn line_stats(old: &str, new: &str) -> (i32, i32) {
+pub(crate) fn line_stats(old: &str, new: &str) -> (i32, i32) {
     let diff = TextDiff::from_lines(old, new);
     let (mut added, mut removed) = (0, 0);
     for change in diff.iter_all_changes() {

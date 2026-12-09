@@ -105,25 +105,27 @@ impl Store {
         let Some(mut r) = self.setting::<ScrubReport>(LAST_SCRUB_KEY).await? else {
             return Ok(None);
         };
-        if r.running {
-            let held: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' \
-                 AND objsubid = 1 AND granted \
-                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
-                 AND ((classid::bigint << 32) | objid::bigint) = $1)",
-            )
-            .bind(crate::retention::LOCK_ID)
-            .fetch_one(&self.pool)
-            .await?;
-            if !held {
-                r.running = false;
-                r.error = Some(
-                    "interrupted: the server stopped before the clean-up finished; run it again"
-                        .into(),
-                );
-            }
+        if r.running && !self.maintenance_running().await? {
+            r.running = false;
+            r.error = Some(
+                "interrupted: the server stopped before the clean-up finished; run it again".into(),
+            );
         }
         Ok(Some(r))
+    }
+
+    /// Whether a history clean-up or a retention prune holds the lock
+    /// that both take (in this database; others on the server don't count).
+    pub async fn maintenance_running(&self) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' \
+             AND objsubid = 1 AND granted \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+             AND ((classid::bigint << 32) | objid::bigint) = $1)",
+        )
+        .bind(crate::retention::LOCK_ID)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     /// Devices whose latest backup has lines that look like secrets.
@@ -251,8 +253,55 @@ impl Store {
             }
         }
         report.devices_changed = devices.len() as i64;
+        if !dry_run {
+            // Every device, not only the ones changed now: a clean-up from
+            // before counts were kept in step left them stale. Unchanged
+            // versions keep the same numbers.
+            let ids: Vec<i64> =
+                sqlx::query_scalar("SELECT DISTINCT device_id FROM config_versions")
+                    .fetch_all(&self.pool)
+                    .await?;
+            for device_id in ids {
+                self.recount_lines(device_id).await?;
+            }
+        }
         if !dry_run && report.versions_changed > 0 {
             report.blobs_freed = self.free_unreferenced_blobs().await?;
+        }
+        Ok(())
+    }
+
+    /// Recompute each version's added/removed line counts against the
+    /// version just before it, after their texts changed. A version whose
+    /// predecessor was pruned keeps its counts.
+    async fn recount_lines(&self, device_id: i64) -> Result<()> {
+        let rows: Vec<(i64, i32, i32, i32, Vec<u8>)> = sqlx::query_as(
+            "SELECT v.id, v.seq, v.lines_added, v.lines_removed, b.content
+             FROM config_versions v JOIN config_blobs b ON b.hash = v.blob_hash
+             WHERE v.device_id = $1 ORDER BY v.seq",
+        )
+        .bind(device_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut prev: Option<(i32, String)> = None;
+        for (id, seq, added, removed, content) in rows {
+            let text = crate::versions::decompress(&content)?;
+            if let Some((prev_seq, prev_text)) = &prev
+                && *prev_seq + 1 == seq
+            {
+                let (a, r) = crate::versions::line_stats(prev_text, &text);
+                if (a, r) != (added, removed) {
+                    sqlx::query(
+                        "UPDATE config_versions SET lines_added = $2, lines_removed = $3 WHERE id = $1",
+                    )
+                    .bind(id)
+                    .bind(a)
+                    .bind(r)
+                    .execute(&self.pool)
+                    .await?;
+                }
+            }
+            prev = Some((seq, text));
         }
         Ok(())
     }
@@ -348,6 +397,14 @@ mod tests {
             let (_, text) = s.version_content("r1", Some(seq)).await.unwrap();
             assert_eq!(text, "hostname r1\npassword 7 <removed>\n");
         }
+        // Version 2 differed only by the secret: its counts follow the text.
+        let counts: Vec<(i32, i32, i32)> = sqlx::query_as(
+            "SELECT seq, lines_added, lines_removed FROM config_versions ORDER BY seq",
+        )
+        .fetch_all(&s.pool)
+        .await
+        .unwrap();
+        assert_eq!(counts, vec![(1, 2, 0), (2, 0, 0)]);
         assert_eq!(
             s.scrub_history(false, &mask)
                 .await

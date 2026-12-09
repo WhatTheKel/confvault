@@ -113,7 +113,8 @@ async fn scrub_secrets(
         let r = scrub(&s.store, &drivers, true).await?.ok_or_else(busy)?;
         return Ok((StatusCode::OK, Json(r)));
     }
-    if s.store.last_scrub().await?.is_some_and(|r| r.running) {
+    // A prune holds the same lock; the background run would only skip.
+    if s.store.maintenance_running().await? {
         return Err(busy());
     }
     s.store

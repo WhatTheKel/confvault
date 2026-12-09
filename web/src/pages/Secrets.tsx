@@ -42,10 +42,12 @@ export function Secrets() {
     }
   };
   const scrub = async () => {
-    await call(api.POST("/settings/secrets/scrub", { params: { query: {} } }));
+    const started = await call(api.POST("/settings/secrets/scrub", { params: { query: {} } }));
     toast.success("Cleaning stored history in the background");
     setCheck(null);
-    qc.invalidateQueries({ queryKey: ["secrets"] });
+    // Show the run at once; polling follows it until it finishes.
+    qc.setQueryData(["secrets"], (old: typeof q.data) => (old ? { ...old, last_scrub: started } : old));
+    setTimeout(() => qc.invalidateQueries({ queryKey: ["secrets"] }), 2000);
   };
 
   if (q.error) return <ErrorNote error={q.error} />;
