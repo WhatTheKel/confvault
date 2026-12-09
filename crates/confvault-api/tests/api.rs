@@ -579,7 +579,7 @@ async fn devices_crud_import_versions_and_diff() {
             "hostname sw1\nvlan 10\n",
             None,
             Duration::ZERO,
-            now,
+            now, None,
         )
         .await
         .unwrap();
@@ -599,7 +599,7 @@ async fn devices_crud_import_versions_and_diff() {
             "hostname sw1\nvlan 20\n",
             None,
             Duration::ZERO,
-            now,
+            now, None,
         )
         .await
         .unwrap();
@@ -671,7 +671,7 @@ async fn inventory_source_lifecycle() {
     let admin = t.login("admin", ADMIN_PW).await;
     let file = format!("cv-api-src-{}.csv", std::process::id());
     let path = std::env::temp_dir().join(&file);
-    std::fs::write(&path, "hostname,host,platform,group\nnb-sw1,10.0.0.1,ios,dc1\nnb-sw2,10.0.0.2,junos,dc1\nnb-fw1,10.0.0.3,panos,dc1\n").unwrap();
+    std::fs::write(&path, "hostname,host,platform,group\nnb-sw1,10.0.0.1,ios,dc1\nnb-sw2,10.0.0.2,junos,dc1\nnb-fw1,10.0.0.3,vyos,dc1\n").unwrap();
 
     // Validation: unknown setting, path escape.
     let (st, body, _) = t
@@ -1015,6 +1015,7 @@ async fn retention_policy_preview_run_and_diff_gaps() {
                 None,
                 std::time::Duration::ZERO,
                 chrono::Utc::now() - chrono::Duration::seconds(1),
+                None,
             )
             .await
             .unwrap();
@@ -1205,4 +1206,100 @@ async fn group_concurrency_limits() {
             .iter()
             .any(|e| e["action"] == "group.limit")
     );
+}
+
+#[tokio::test]
+async fn secrets_setting_warnings_and_history_clean_up() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    let a = Auth::Cookie(&admin);
+    t.store
+        .upsert_credential("default", "admin", "pw", None)
+        .await
+        .unwrap();
+    t.device("r1", "default").await;
+    // A version saved before the rules hid this password, with a warning.
+    let job = t
+        .store
+        .claim_due("w", 1, std::time::Duration::from_secs(60))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let warn = [confvault_store::SecretWarning {
+        line: 2,
+        kind: "Cisco type 7 password".into(),
+    }];
+    t.store
+        .finish_success(
+            job.device.id,
+            "w",
+            "hostname r1\nip ftp password 7 0822455D0A16\n",
+            None,
+            std::time::Duration::ZERO,
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            Some(&warn),
+        )
+        .await
+        .unwrap();
+
+    let (st, r, _) = t.call("GET", "/settings/secrets", a, None).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["policy"]["mask"], true, "hidden by default");
+    assert_eq!(r["devices_with_warnings"], 1);
+    let (_, d, _) = t.call("GET", "/devices/r1", a, None).await;
+    assert_eq!(d["secret_warnings"][0]["line"], 2, "{d}");
+    let (_, page, _) = t.call("GET", "/devices?status=secrets", a, None).await;
+    assert_eq!(page["total"], 1, "{page}");
+
+    // Dry run counts, a real run rewrites the stored text.
+    let (st, r, _) = t
+        .call("POST", "/settings/secrets/scrub?dry_run=true", a, None)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(r["versions_changed"], 1, "{r}");
+    let (st, _, _) = t.call("POST", "/settings/secrets/scrub", a, None).await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    let mut done = Value::Null;
+    for _ in 0..50 {
+        let (_, r, _) = t.call("GET", "/settings/secrets", a, None).await;
+        if r["last_scrub"]["running"] == false {
+            done = r["last_scrub"].clone();
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(done["versions_changed"], 1, "{done}");
+    let (_, v, _) = t.call("GET", "/devices/r1/versions/1", a, None).await;
+    let text = v.to_string();
+    assert!(text.contains("ip ftp password 7 <removed>"), "{text}");
+    assert!(!text.contains("0822455D0A16"), "{text}");
+
+    // Turning hiding off needs settings:write, is audited, clears warnings
+    // and refuses a clean-up.
+    let (st, _, _) = t
+        .call("PUT", "/settings/secrets", a, Some(json!({"mask": false})))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, r, _) = t.call("GET", "/settings/secrets", a, None).await;
+    assert_eq!((r["policy"]["mask"].clone(), r["devices_with_warnings"].clone()), (json!(false), json!(0)));
+    let (st, _, _) = t.call("POST", "/settings/secrets/scrub", a, None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (_, log, _) = t
+        .call("GET", "/audit?action=settings.secrets", a, None)
+        .await;
+    assert!(log.to_string().contains("settings.secrets"), "{log}");
+
+    t.call(
+        "POST",
+        "/users",
+        a,
+        Some(json!({"username": "olly", "password": "olly-password-123", "roles": ["operator"]})),
+    )
+    .await;
+    let olly = t.login("olly", "olly-password-123").await;
+    let (st, _, _) = t
+        .call("PUT", "/settings/secrets", Auth::Cookie(&olly), Some(json!({"mask": true})))
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
 }

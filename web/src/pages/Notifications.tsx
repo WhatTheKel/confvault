@@ -45,6 +45,11 @@ const EVENTS: { value: string; label: string; help: string }[] = [
   { value: "backup_failed", label: "Backup failing", help: "Once per outage, when a device has failed the set number of times in a row." },
   { value: "backup_recovered", label: "Backup recovered", help: "When a device that was alerted on backs up again." },
   { value: "config_changed", label: "Configuration changed", help: "Each new version, with a link to its diff." },
+  {
+    value: "secret_unmasked",
+    label: "Possible unmasked secret",
+    help: "When a device's backup starts showing lines that look like a password, key or community. Line numbers only, never the value.",
+  },
 ];
 const eventLabel = (e: string) => EVENTS.find((x) => x.value === e)?.label ?? e;
 const kindOf = (k: Kind) => KINDS.find((x) => x.value === k)!;

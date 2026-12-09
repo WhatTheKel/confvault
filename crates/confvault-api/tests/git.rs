@@ -36,7 +36,7 @@ async fn backup(s: &Store, hostname: &str, config: &str) {
         config,
         None,
         Duration::ZERO,
-        chrono::Utc::now() + chrono::Duration::hours(1),
+        chrono::Utc::now() + chrono::Duration::hours(1), None,
     )
     .await
     .unwrap();

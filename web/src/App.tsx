@@ -18,6 +18,7 @@ import { Groups } from "./pages/Groups";
 import { GitExport } from "./pages/GitExport";
 import { Notifications } from "./pages/Notifications";
 import { Retention } from "./pages/Retention";
+import { Secrets } from "./pages/Secrets";
 import { Overview } from "./pages/Overview";
 import { Roles } from "./pages/Roles";
 import { Sources } from "./pages/Sources";
@@ -87,6 +88,7 @@ export function App() {
           <Route path="drivers/new" element={<DriverEditor />} />
           <Route path="drivers/:name" element={<DriverEditor />} />
           <Route path="settings/retention" element={<Retention />} />
+          <Route path="settings/secrets" element={<Secrets />} />
           <Route path="settings/git" element={<GitExport />} />
           <Route path="settings/notifications" element={<Notifications />} />
           <Route path="account" element={<Account />} />

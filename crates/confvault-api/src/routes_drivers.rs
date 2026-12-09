@@ -252,6 +252,8 @@ struct TestResult {
     output: Option<String>,
     error: Option<String>,
     took_ms: u64,
+    /// Lines of `output` that still look like secrets (positions only).
+    secret_warnings: Vec<confvault_store::SecretWarning>,
 }
 
 /// Run a draft driver once against a device and return what it captured.
@@ -288,10 +290,11 @@ async fn test_driver(
         // Only a pinned key is trusted; a test never pins a new one.
         trusted_host_key: d.host_key.as_deref(),
     };
+    let mask = s.store.secret_policy().await?.mask;
     let started = Instant::now();
     let res = tokio::time::timeout(
         Duration::from_secs(90),
-        fetch(&target, &driver, &creds, Duration::from_secs(20)),
+        fetch(&target, &driver, &creds, Duration::from_secs(20), mask),
     )
     .await
     .unwrap_or_else(|_| Err(anyhow::anyhow!("gave up after 90 s")));
@@ -299,6 +302,17 @@ async fn test_driver(
     Ok(Json(match res {
         Ok(f) => TestResult {
             ok: true,
+            secret_warnings: if mask {
+                confvault_core::secrets::find_unmasked(&f.snapshot)
+                    .into_iter()
+                    .map(|w| confvault_store::SecretWarning {
+                        line: i32::try_from(w.line).unwrap_or(i32::MAX),
+                        kind: w.kind,
+                    })
+                    .collect()
+            } else {
+                vec![]
+            },
             output: Some(f.snapshot),
             error: None,
             took_ms,
@@ -308,6 +322,7 @@ async fn test_driver(
             output: None,
             error: Some(format!("{e:#}")),
             took_ms,
+            secret_warnings: vec![],
         },
     }))
 }

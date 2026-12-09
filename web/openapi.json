@@ -2023,6 +2023,104 @@
         }
       }
     },
+    "/settings/secrets": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "operationId": "get_secrets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Secrets"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Turn hiding of passwords and keys in backups on or off. Applies to\nbackups from the next one on; stored history is not changed.",
+        "operationId": "set_secrets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Secrets"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/settings/secrets/scrub": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Re-apply the current secret rules to all stored history. A dry run\ncounts and answers at once; a real run continues in the background\n(see `last_scrub`).",
+        "operationId": "scrub_secrets",
+        "parameters": [
+          {
+            "name": "dry_run",
+            "in": "query",
+            "description": "Only count the versions that would change.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dry run result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrubReport"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrubReport"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sources": {
       "get": {
         "tags": [
@@ -2828,7 +2926,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`config_changed`, `backup_failed`, `backup_recovered`."
+            "description": "`config_changed`, `backup_failed`, `backup_recovered`,\n`secret_unmasked`."
           },
           "failures_before_alert": {
             "type": "integer",
@@ -3231,6 +3329,16 @@
             ],
             "format": "date-time",
             "description": "Set when the device disappeared from its source: no more backups."
+          },
+          "secret_warnings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SecretWarning"
+            },
+            "description": "Lines of the latest backup that still look like secrets."
           },
           "source": {
             "type": "string"
@@ -4234,6 +4342,128 @@
           }
         }
       },
+      "ScrubReport": {
+        "type": "object",
+        "description": "The last time the secret rules were re-applied to stored history.",
+        "required": [
+          "running",
+          "dry_run",
+          "versions_checked",
+          "versions_changed",
+          "devices_changed",
+          "blobs_freed",
+          "took_ms"
+        ],
+        "properties": {
+          "blobs_freed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Old stored contents deleted because no version uses them any more."
+          },
+          "devices_changed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Counted only, nothing changed."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "True while it runs."
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "took_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "versions_changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Versions whose stored text changed (secrets newly hidden)."
+          },
+          "versions_checked": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SecretPolicy": {
+        "type": "object",
+        "description": "How backups treat passwords and keys.",
+        "properties": {
+          "mask": {
+            "type": "boolean",
+            "description": "Hide passwords and keys before a backup is stored (default). When\nfalse, backups keep every secret in clear text."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SecretWarning": {
+        "type": "object",
+        "description": "A line of a device's latest backup that still looks like a secret.",
+        "required": [
+          "line",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What it looks like, e.g. \"Cisco type 7 password\". Never the value."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-based line number."
+          }
+        }
+      },
+      "Secrets": {
+        "type": "object",
+        "required": [
+          "policy",
+          "devices_with_warnings"
+        ],
+        "properties": {
+          "devices_with_warnings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices whose latest backup has lines that look like secrets."
+          },
+          "last_scrub": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScrubReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/SecretPolicy"
+          }
+        }
+      },
       "Skipped": {
         "type": "object",
         "required": [
@@ -4456,7 +4686,8 @@
           "never",
           "disabled",
           "retired",
-          "changes_24h"
+          "changes_24h",
+          "secret_warnings"
         ],
         "properties": {
           "changes_24h": {
@@ -4483,6 +4714,11 @@
           "retired": {
             "type": "integer",
             "format": "int64"
+          },
+          "secret_warnings": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices whose latest backup has lines that look like secrets."
           },
           "total": {
             "type": "integer",
@@ -4594,7 +4830,8 @@
         "type": "object",
         "required": [
           "ok",
-          "took_ms"
+          "took_ms",
+          "secret_warnings"
         ],
         "properties": {
           "error": {
@@ -4612,6 +4849,13 @@
               "null"
             ],
             "description": "The snapshot the draft produced (after cleanup and secret rules)."
+          },
+          "secret_warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecretWarning"
+            },
+            "description": "Lines of `output` that still look like secrets (positions only)."
           },
           "took_ms": {
             "type": "integer",

@@ -193,6 +193,21 @@ export function DeviceDetail() {
           <p className="mt-1 font-mono text-[12.5px] break-words text-bad">{d.last_error}</p>
         </div>
       )}
+      {d?.secret_warnings && d.secret_warnings.length > 0 && (
+        <div role="alert" className="mb-5 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3">
+          <p className="font-medium text-warn">
+            The latest backup may hold {d.secret_warnings.length === 1 ? "an unmasked secret" : `${d.secret_warnings.length} unmasked secrets`}
+          </p>
+          <p className="mt-1 text-[12.5px] text-muted">
+            {d.secret_warnings
+              .slice(0, 12)
+              .map((w) => `line ${w.line}: ${w.kind}`)
+              .join(", ")}
+            {d.secret_warnings.length > 12 && ", ..."}. The driver's secret rules missed these lines. Once a rule covers them, clean
+            the stored history under Passwords in backups.
+          </p>
+        </div>
+      )}
       {d?.retired_at && (
         <div className="mb-5 rounded-lg border border-line bg-surface-2 px-4 py-3 text-muted">
           Retired {ago(d.retired_at)}: the device is no longer listed in {d.source}. Its history is kept; it is no longer

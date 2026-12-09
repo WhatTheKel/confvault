@@ -12,6 +12,7 @@ mod routes_auth;
 mod routes_devices;
 mod routes_drivers;
 mod routes_groups;
+pub mod routes_secrets;
 pub mod routes_settings;
 mod routes_sources;
 pub mod gitexport;
@@ -164,6 +165,7 @@ fn api_parts() -> (Router<AppState>, utoipa::openapi::OpenApi) {
         .merge(routes_sources::router())
         .merge(routes_drivers::router())
         .merge(routes_settings::router())
+        .merge(routes_secrets::router())
         .merge(routes_git::router())
         .merge(routes_notify::router())
         .merge(routes_groups::router())

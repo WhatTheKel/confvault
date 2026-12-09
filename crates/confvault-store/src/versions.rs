@@ -35,6 +35,11 @@ impl Store {
     /// Record a successful backup: store a new version if the snapshot
     /// changed, trust the SSH host key on first use, release the lease and
     /// schedule the next run.
+    ///
+    /// `warnings`: lines of the snapshot that still look like secrets
+    /// (`None` when secrets are kept on purpose). A device that starts
+    /// showing them raises a `secret_unmasked` notification.
+    #[allow(clippy::too_many_arguments)]
     pub async fn finish_success(
         &self,
         device_id: i64,
@@ -43,32 +48,50 @@ impl Store {
         host_key: Option<&str>,
         took: Duration,
         next_run_at: DateTime<Utc>,
+        warnings: Option<&[crate::SecretWarning]>,
     ) -> Result<SaveOutcome> {
+        let warnings = warnings.filter(|w| !w.is_empty());
         let hash = Sha256::digest(snapshot.as_bytes()).to_vec();
         let mut tx = self.pool.begin().await?;
 
         // Locks the device row; fails if our lease was taken over.
-        let owned: Option<(i32, String, String)> = sqlx::query_as(
+        let owned: Option<(i32, String, String, bool)> = sqlx::query_as(
             "WITH prev AS (
-                SELECT id, consecutive_failures FROM devices
+                SELECT id, consecutive_failures, secret_warnings IS NOT NULL AS warned FROM devices
                 WHERE id = $1 AND leased_by = $2 FOR UPDATE)
              UPDATE devices d SET leased_by = NULL, lease_until = NULL, next_run_at = $3,
                 last_attempt_at = now(), last_success_at = now(), last_status = 'ok', last_error = NULL,
                 last_duration_ms = $4, consecutive_failures = 0,
-                host_key = COALESCE(host_key, $5), updated_at = now()
+                host_key = COALESCE(host_key, $5), secret_warnings = $6, updated_at = now()
              FROM prev WHERE d.id = prev.id
-             RETURNING prev.consecutive_failures, d.hostname, d.device_group",
+             RETURNING prev.consecutive_failures, d.hostname, d.device_group, prev.warned",
         )
         .bind(device_id)
         .bind(worker)
         .bind(next_run_at)
         .bind(took.as_millis().min(i32::MAX as u128) as i32)
         .bind(host_key)
+        .bind(warnings.map(sqlx::types::Json))
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((failures_before, hostname, group)) = owned else {
+        let Some((failures_before, hostname, group, warned_before)) = owned else {
             return Ok(SaveOutcome::LeaseLost);
         };
+        if let Some(w) = warnings
+            && !warned_before
+        {
+            crate::notify::emit(
+                &mut tx,
+                crate::notify::Emit {
+                    kind: "secret_unmasked",
+                    hostname: &hostname,
+                    group: &group,
+                    error: Some(&crate::warning_summary(w)),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        }
         if failures_before > 0 {
             crate::notify::emit(
                 &mut tx,
@@ -104,8 +127,7 @@ impl Store {
             None => (1, snapshot.lines().count() as i32, 0),
         };
 
-        let compressed = zstd::encode_all(snapshot.as_bytes(), ZSTD_LEVEL)
-            .map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        let compressed = compress(snapshot)?;
         // DO UPDATE (not DO NOTHING) locks an existing row, so pruning
         // cannot free it between here and the version insert below.
         sqlx::query(
@@ -202,6 +224,10 @@ impl Store {
     }
 }
 
+pub(crate) fn compress(text: &str) -> Result<Vec<u8>> {
+    zstd::encode_all(text.as_bytes(), ZSTD_LEVEL).map_err(|e| StoreError::Corrupt(e.to_string()))
+}
+
 pub(crate) fn decompress(data: &[u8]) -> Result<String> {
     let bytes = zstd::decode_all(data).map_err(|e| StoreError::Corrupt(e.to_string()))?;
     String::from_utf8(bytes).map_err(|e| StoreError::Corrupt(e.to_string()))
@@ -280,7 +306,7 @@ mod tests {
                 snap,
                 key,
                 Duration::from_millis(5),
-                due_again,
+                due_again, None,
             )
             .await
             .unwrap()

@@ -36,7 +36,7 @@ async fn claim(s: &Store, hostname: &str) -> i64 {
 
 async fn ok(s: &Store, hostname: &str, config: &str) {
     let id = claim(s, hostname).await;
-    s.finish_success(id, "w", config, None, Duration::ZERO, chrono::Utc::now())
+    s.finish_success(id, "w", config, None, Duration::ZERO, chrono::Utc::now(), None)
         .await
         .unwrap();
 }

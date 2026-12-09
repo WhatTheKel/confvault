@@ -22,6 +22,7 @@ import {
   Vault,
   type Icon,
   Password,
+  LockKey,
   List,
   X,
 } from "@phosphor-icons/react";
@@ -50,6 +51,7 @@ const ADMIN: Item[] = [
   { to: "/audit", label: "Audit log", icon: ClipboardText, perm: "audit:read" },
   { to: "/drivers", label: "Drivers", icon: Cpu, perm: "drivers:read" },
   { to: "/settings/retention", label: "Retention", icon: ClockCounterClockwise, perm: "" },
+  { to: "/settings/secrets", label: "Passwords in backups", icon: LockKey, perm: "" },
   { to: "/settings/git", label: "Git export", icon: GitBranch, perm: "" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, perm: "" },
 ];

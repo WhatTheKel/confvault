@@ -11,6 +11,7 @@ mod groups;
 mod notify;
 mod overview;
 mod retention;
+mod secrets;
 mod sources;
 mod versions;
 
@@ -29,6 +30,7 @@ pub use notify::{
 };
 pub use overview::{GroupCount, Overview, RecentChange, RecentFailure, StatusCounts};
 pub use retention::{PruneReport, RetentionPolicy};
+pub use secrets::{ScrubReport, SecretPolicy, SecretWarning, warning_summary};
 pub use sources::{Change, Skipped, Source, SourceDevice, SourceInput, SyncReport};
 pub use versions::{SaveOutcome, Version, unified_diff};
 
@@ -149,5 +151,19 @@ pub mod testing {
             .expect("DATABASE_URL must end with /dbname");
         let store = Store::connect(&format!("{base}/{name}"), 5).await.unwrap();
         Some(store.with_crypto(Crypto::from_base64(&Crypto::generate_key()).unwrap()))
+    }
+
+    /// A local Cisco IOS device in group `default`.
+    pub fn device(hostname: &str) -> NewDevice {
+        NewDevice {
+            hostname: hostname.into(),
+            host: "192.0.2.1".into(),
+            port: None,
+            transport: "ssh".into(),
+            driver: "cisco_ios".into(),
+            device_group: "default".into(),
+            credential: None,
+            source: "local".into(),
+        }
     }
 }

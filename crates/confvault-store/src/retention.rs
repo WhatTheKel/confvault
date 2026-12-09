@@ -62,7 +62,7 @@ pub struct PruneReport {
 const POLICY_KEY: &str = "retention";
 const LAST_RUN_KEY: &str = "retention_last_run";
 /// Arbitrary constant: one pruner at a time across all workers.
-const LOCK_ID: i64 = 0x636f_6e66_7661_7531;
+pub(crate) const LOCK_ID: i64 = 0x636f_6e66_7661_7531;
 /// Devices per batch: keeps each delete transaction short.
 const DEVICE_BATCH: i64 = 1_000;
 const BLOB_BATCH: i64 = 5_000;
@@ -218,7 +218,7 @@ impl Store {
 
     /// Delete contents no version refers to (left by pruning and by deleted
     /// devices). Walks the blobs in hash order, one short batch at a time.
-    async fn free_unreferenced_blobs(&self) -> Result<i64> {
+    pub(crate) async fn free_unreferenced_blobs(&self) -> Result<i64> {
         let mut total = 0;
         let mut after: Vec<u8> = Vec::new();
         loop {

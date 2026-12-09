@@ -91,6 +91,8 @@ For backups while running, use `docker compose exec postgres pg_dump -U confvaul
 | `worker --health-listen ADDR` | Also serve `GET /healthz` for liveness probes (`CONFVAULT_HEALTH_LISTEN`) |
 | `group list` / `group limit NAME N\|none` | Device groups; cap how many of a group are backed up at once |
 | `prune [--dry-run]` | Apply the retention policy now (workers also do this hourly) |
+| `secrets status` / `hide` / `keep` | Whether backups hide passwords and keys (see [Passwords in backups](#passwords-in-backups)) |
+| `secrets scrub [--dry-run]` | Re-apply the current secret rules to all stored history |
 | `git-export [--git-dir D]` | Run the Git export once now (`serve` does this every minute; `--git-dir`/`CONFVAULT_GIT_DIR`, default `data/git`) |
 | `migrate`, `keygen`, `drivers`, `check-driver FILE` | Utilities |
 | `run --inventory FILE.csv --out DIR` | One-off backup to files, no database |
@@ -111,6 +113,7 @@ Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
   interval.
 - **SSH host keys** are trusted on first use and pinned. A different key fails
   the backup until an operator runs `device reset-hostkey`.
+- **Passwords in backups** are hidden by default; see [below](#passwords-in-backups).
 - **Credentials** are encrypted with XChaCha20-Poly1305 using the master key
   before reaching the database.
 - **Group concurrency limits** (Device groups page, `PUT /groups/{name}`):
@@ -133,6 +136,40 @@ Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
   including those left by deleted devices. Version numbers are not reused,
   so pruned history leaves gaps; diffs compare with the newest older
   version still stored.
+
+## Passwords in backups
+
+By default every backup hides passwords, keys and SNMP communities before it
+is stored (they read `<removed>`), in three layers:
+
+1. **Driver rules:** each driver's `secrets` rules know its vendor's syntax.
+2. **Safety net:** on lines the driver left alone, the value after words
+   like `password`, `secret`, `passphrase`, `pre-shared-key` or `key-string`
+   (also `encrypted-password`, `password=...`) is hidden, on any vendor.
+3. **Warnings:** each backup is then scanned for lines that still look like a
+   secret: password hashes (`$1$`, `$6$`, `$9$` ...), Cisco type 7 strings,
+   private keys, FortiOS/Huawei/PAN-OS encrypted values and SNMP
+   communities. Only line numbers and the kind are recorded, never the
+   value. They show on the device page, the Overview and the device filter
+   *Possible secrets*, and a notification channel can send them
+   (*Possible unmasked secret*). A driver test shows them too.
+
+Hiding is pattern-based: a secret in a syntax no rule knows can still get
+through, which is what the warnings are for.
+
+**Cleaning history.** When a rule improves, *Passwords in backups → Clean
+history* (or `confvault secrets scrub`) rewrites every stored version with the
+current rules and deletes the old copies. Version numbers and dates stay. A
+Git export keeps its own history: delete `data/git/` to rebuild it clean.
+
+**Full backups with secrets.** An organisation that wants backups it can
+restore as they were can turn hiding off (*Passwords in backups*, `PUT
+/settings/secrets {"mask": false}` or `confvault secrets keep`; needs
+`settings:write`, recorded in the audit log). From the next backup on,
+secrets are stored in clear text: everyone with `configs:read`, the database
+and the Git export can read them, and stored configurations are not
+encrypted at rest. Warnings and history cleaning are off while secrets are
+kept. The one-off `run` mode has `--keep-secrets` for the same.
 
 ## Web GUI
 
@@ -178,7 +215,7 @@ Base path `/api/v1`; the OpenAPI 3 document is at `/api/v1/openapi.json`.
 | Sources | `GET/POST /sources`, `GET/PUT/DELETE /sources/{id}`, `POST /sources/{id}/sync`, `POST /sources/{id}/preview`, `POST /sources/{id}/webhook` |
 | Drivers | `GET /drivers`, `GET/PUT/DELETE /drivers/{name}`, `POST /drivers/validate`, `POST /drivers/test` |
 | Groups | `GET /groups` (device, running and waiting counts), `PUT /groups/{name}` (`max_concurrent`, `null` removes it) |
-| Settings | `GET/PUT /settings/retention`, `POST /settings/retention/preview`, `POST /settings/retention/run` |
+| Settings | `GET/PUT /settings/retention`, `POST /settings/retention/preview`, `POST /settings/retention/run`, `GET/PUT /settings/secrets`, `POST /settings/secrets/scrub[?dry_run=true]` |
 | Notifications | `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST /notifications/channels/{id}/test` |
 | Git export | `GET/PUT /settings/git`, `POST /settings/git/ssh-key`, `DELETE /settings/git/host-key`, `POST /settings/git/run` |
 | System | `GET /audit`, `GET /version` (no login needed) |

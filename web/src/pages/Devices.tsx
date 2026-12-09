@@ -36,7 +36,7 @@ export function StatusBadge({ d }: { d: Device }) {
   return <Badge tone="warn">Never backed up</Badge>;
 }
 
-type Status = "" | "failed" | "never" | "ok" | "disabled" | "retired";
+type Status = "" | "failed" | "never" | "ok" | "disabled" | "retired" | "secrets";
 
 function useDebounced<T>(v: T, ms: number) {
   const [d, setD] = useState(v);
@@ -128,6 +128,7 @@ export function Devices() {
               { value: "ok", label: "OK" },
               { value: "disabled", label: "Disabled" },
               { value: "retired", label: "Retired" },
+              { value: "secrets", label: "Possible secrets" },
             ]}
           />
           <Select aria-label="Device group" className="w-auto min-w-40" value={group} onChange={(e) => set("group", e.target.value)}>

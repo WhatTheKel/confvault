@@ -279,11 +279,15 @@ impl Digest<'_> {
         }
         let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = Vec::new();
-        let (f, r, c) = (
+        let (f, r, c, x) = (
             self.count("backup_failed"),
             self.count("backup_recovered"),
             self.count("config_changed"),
+            self.count("secret_unmasked"),
         );
+        if x > 0 {
+            parts.push(plural(x, "possible unmasked secret", "possible unmasked secrets"));
+        }
         if f > 0 {
             parts.push(plural(f, "backup failing", "backups failing"));
         }
@@ -296,12 +300,13 @@ impl Digest<'_> {
         format!("Confvault: {}", parts.join(", "))
     }
 
-    /// Events in display order: failures, recoveries, changes.
+    /// Events in display order: secrets, failures, recoveries, changes.
     fn ordered(&self) -> Vec<&NotificationEvent> {
         let rank = |k: &str| match k {
-            "backup_failed" => 0,
-            "backup_recovered" => 1,
-            _ => 2,
+            "secret_unmasked" => 0,
+            "backup_failed" => 1,
+            "backup_recovered" => 2,
+            _ => 3,
         };
         let mut v = self.events.clone();
         v.sort_by_key(|e| (rank(&e.kind), e.id));
@@ -353,6 +358,10 @@ impl Line {
                     },
                 }
             }
+            "secret_unmasked" => Line {
+                label: "SECRET?",
+                text: e.error.clone().unwrap_or_default(),
+            },
             "backup_recovered" => Line {
                 label: "RECOVERED",
                 text: format!("backing up again after {n} failure{}", if n == 1 { "" } else { "s" }),
@@ -534,23 +543,33 @@ mod tests {
             ev(1, "config_changed", "sw<1>", None),
             ev(2, "backup_failed", "core 1", Some(3)),
             ev(3, "backup_recovered", "sw2", Some(1)),
+            NotificationEvent {
+                error: Some("1 line may hold an unmasked secret (SNMP community): line 12".into()),
+                ..ev(4, "secret_unmasked", "fw1", None)
+            },
         ];
         let d = Digest { events: events.iter().collect(), test: false };
         assert_eq!(
             d.title(),
-            "Confvault: 1 backup failing, 1 backup recovered, 1 config changed"
+            "Confvault: 1 possible unmasked secret, 1 backup failing, 1 backup recovered, 1 config changed"
         );
         let links = Links(Some("https://cv.example.com"));
         let plain = d.plain(&links);
         assert!(plain.contains("FAILED     core 1 (dc1): 3 failures in a row: timed out after 30 s\n"), "{plain}");
         assert!(plain.contains("https://cv.example.com/devices/core%201\n"));
+        assert!(
+            plain.contains("SECRET?    fw1 (dc1): 1 line may hold an unmasked secret (SNMP community): line 12\n"),
+            "{plain}"
+        );
+        assert!(plain.find("SECRET?") < plain.find("FAILED"), "secrets first: {plain}");
         assert!(plain.contains("https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7"));
         let s = slack(&d, &links)["text"].as_str().unwrap().to_string();
         assert!(s.contains("<https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7|sw&lt;1&gt;>"), "{s}");
         let t = teams(&d, &links).to_string();
         assert!(t.contains("[sw\\\\<1\\\\>](https://cv.example.com/devices/sw%3C1%3E?view=changes&v=7)"), "{t}");
         let w = webhook(&d, &Links(None));
-        assert_eq!(w["events"][0]["kind"], "backup_failed");
+        assert_eq!(w["events"][0]["kind"], "secret_unmasked");
+        assert_eq!(w["events"][1]["kind"], "backup_failed");
         assert_eq!(w["events"][0]["url"], serde_json::Value::Null);
     }
 

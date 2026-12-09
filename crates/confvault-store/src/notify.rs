@@ -10,7 +10,12 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 
-pub const EVENT_KINDS: [&str; 3] = ["config_changed", "backup_failed", "backup_recovered"];
+pub const EVENT_KINDS: [&str; 4] = [
+    "config_changed",
+    "backup_failed",
+    "backup_recovered",
+    "secret_unmasked",
+];
 const LOCK_ID: i64 = 0x636f_6e66_6e6f_7431;
 const MAX_ERROR: usize = 2_000;
 
@@ -100,7 +105,8 @@ pub struct Channel {
     pub name: String,
     pub kind: ChannelKind,
     pub enabled: bool,
-    /// `config_changed`, `backup_failed`, `backup_recovered`.
+    /// `config_changed`, `backup_failed`, `backup_recovered`,
+    /// `secret_unmasked`.
     pub events: Vec<String>,
     /// Only devices in these groups; empty: all.
     pub groups: Vec<String>,

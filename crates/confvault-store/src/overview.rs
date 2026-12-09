@@ -16,6 +16,8 @@ pub struct StatusCounts {
     pub retired: i64,
     /// Config changes stored in the last 24 hours.
     pub changes_24h: i64,
+    /// Devices whose latest backup has lines that look like secrets.
+    pub secret_warnings: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -65,6 +67,7 @@ impl Store {
                     count(*) FILTER (WHERE retired_at IS NULL AND last_status IS NULL) AS never,
                     count(*) FILTER (WHERE retired_at IS NULL AND NOT enabled) AS disabled,
                     count(*) FILTER (WHERE retired_at IS NOT NULL) AS retired,
+                    count(*) FILTER (WHERE retired_at IS NULL AND secret_warnings IS NOT NULL) AS secret_warnings,
                     (SELECT count(*) FROM config_versions v JOIN devices d2 ON d2.id = v.device_id
                       WHERE v.seq > 1 AND v.created_at > now() - interval '24 hours'
                         AND ($1::text[] IS NULL OR d2.device_group = ANY($1))) AS changes_24h

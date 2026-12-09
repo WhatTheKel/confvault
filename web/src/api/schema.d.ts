@@ -718,6 +718,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_secrets"];
+        /**
+         * Turn hiding of passwords and keys in backups on or off. Applies to
+         *     backups from the next one on; stored history is not changed.
+         */
+        put: operations["set_secrets"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/secrets/scrub": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-apply the current secret rules to all stored history. A dry run
+         *     counts and answers at once; a real run continues in the background
+         *     (see `last_scrub`).
+         */
+        post: operations["scrub_secrets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sources": {
         parameters: {
             query?: never;
@@ -928,7 +969,10 @@ export interface components {
             created_at: string;
             email?: components["schemas"]["EmailSettings"] | null;
             enabled: boolean;
-            /** @description `config_changed`, `backup_failed`, `backup_recovered`. */
+            /**
+             * @description `config_changed`, `backup_failed`, `backup_recovered`,
+             *     `secret_unmasked`.
+             */
             events: string[];
             /**
              * Format: int32
@@ -1055,6 +1099,8 @@ export interface components {
              * @description Set when the device disappeared from its source: no more backups.
              */
             retired_at?: string | null;
+            /** @description Lines of the latest backup that still look like secrets. */
+            secret_warnings?: components["schemas"]["SecretWarning"][] | null;
             source: string;
             /**
              * Format: int64
@@ -1408,6 +1454,61 @@ export interface components {
             name: string;
             permissions: string[];
         };
+        /** @description The last time the secret rules were re-applied to stored history. */
+        ScrubReport: {
+            /**
+             * Format: int64
+             * @description Old stored contents deleted because no version uses them any more.
+             */
+            blobs_freed: number;
+            /** Format: int64 */
+            devices_changed: number;
+            /** @description Counted only, nothing changed. */
+            dry_run: boolean;
+            error?: string | null;
+            /** Format: date-time */
+            finished_at?: string | null;
+            /** @description True while it runs. */
+            running: boolean;
+            /** Format: date-time */
+            started_at?: string | null;
+            /** Format: int64 */
+            took_ms: number;
+            /**
+             * Format: int64
+             * @description Versions whose stored text changed (secrets newly hidden).
+             */
+            versions_changed: number;
+            /** Format: int64 */
+            versions_checked: number;
+        };
+        /** @description How backups treat passwords and keys. */
+        SecretPolicy: {
+            /**
+             * @description Hide passwords and keys before a backup is stored (default). When
+             *     false, backups keep every secret in clear text.
+             */
+            mask?: boolean;
+        };
+        /** @description A line of a device's latest backup that still looks like a secret. */
+        SecretWarning: {
+            /** @description What it looks like, e.g. "Cisco type 7 password". Never the value. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description 1-based line number.
+             */
+            line: number;
+        };
+        Secrets: {
+            /**
+             * Format: int64
+             * @description Devices whose latest backup has lines that look like secrets.
+             */
+            devices_with_warnings: number;
+            last_scrub?: components["schemas"]["ScrubReport"] | null;
+            policy: components["schemas"]["SecretPolicy"];
+        };
         Skipped: {
             name: string;
             reason: string;
@@ -1506,6 +1607,11 @@ export interface components {
             retired: number;
             /**
              * Format: int64
+             * @description Devices whose latest backup has lines that look like secrets.
+             */
+            secret_warnings: number;
+            /**
+             * Format: int64
              * @description Active (not retired) devices.
              */
             total: number;
@@ -1542,6 +1648,8 @@ export interface components {
             ok: boolean;
             /** @description The snapshot the draft produced (after cleanup and secret rules). */
             output?: string | null;
+            /** @description Lines of `output` that still look like secrets (positions only). */
+            secret_warnings: components["schemas"]["SecretWarning"][];
             /** Format: int64 */
             took_ms: number;
         };
@@ -3130,6 +3238,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PruneReport"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_secrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Secrets"];
+                };
+            };
+        };
+    };
+    set_secrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretPolicy"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Secrets"];
+                };
+            };
+        };
+    };
+    scrub_secrets: {
+        parameters: {
+            query?: {
+                /** @description Only count the versions that would change. */
+                dry_run?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dry run result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrubReport"];
+                };
+            };
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScrubReport"];
                 };
             };
             409: {

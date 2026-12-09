@@ -68,12 +68,19 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
             match store.claim_due(&id, free as i64, lease).await {
                 Ok(jobs) => {
                     claimed = jobs.len();
+                    // Read per batch: a change applies within one poll.
+                    // If it cannot be read, hide secrets (the safe choice).
+                    let mask = if jobs.is_empty() {
+                        true
+                    } else {
+                        store.secret_policy().await.map_or(true, |p| p.mask)
+                    };
                     for job in jobs {
                         let permit = slots.clone().acquire_owned().await?;
                         let (store, drivers, cfg, id) =
                             (store.clone(), drivers.current(), cfg.clone(), id.clone());
                         tasks.spawn(async move {
-                            process(&store, &drivers, &cfg, &id, job).await;
+                            process(&store, &drivers, &cfg, &id, job, mask).await;
                             drop(permit);
                         });
                     }
@@ -109,7 +116,14 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     Ok(())
 }
 
-async fn process(store: &Store, drivers: &Drivers, cfg: &WorkerConfig, worker: &str, job: Job) {
+async fn process(
+    store: &Store,
+    drivers: &Drivers,
+    cfg: &WorkerConfig,
+    worker: &str,
+    job: Job,
+    mask: bool,
+) {
     let d = &job.device;
     let started = Instant::now();
     let interval = d
@@ -133,7 +147,7 @@ async fn process(store: &Store, drivers: &Drivers, cfg: &WorkerConfig, worker: &
         };
         tokio::time::timeout(
             cfg.device_timeout,
-            fetch(&target, &driver, &creds, cfg.io_timeout),
+            fetch(&target, &driver, &creds, cfg.io_timeout, mask),
         )
         .await
         .map_err(|_| anyhow::anyhow!("device timeout after {:?}", cfg.device_timeout))?
@@ -147,8 +161,20 @@ async fn process(store: &Store, drivers: &Drivers, cfg: &WorkerConfig, worker: &
             // lockstep.
             let jitter = rand::random_range(0.0..0.05);
             let next = Utc::now() + interval.mul_f64(1.0 + jitter);
+            let warnings = mask.then(|| secret_warnings(&f.snapshot));
+            if let Some(w) = warnings.as_ref().filter(|w| !w.is_empty()) {
+                tracing::warn!(device = %d.hostname, "{}", confvault_store::warning_summary(w));
+            }
             match store
-                .finish_success(d.id, worker, &f.snapshot, f.host_key.as_deref(), took, next)
+                .finish_success(
+                    d.id,
+                    worker,
+                    &f.snapshot,
+                    f.host_key.as_deref(),
+                    took,
+                    next,
+                    warnings.as_deref(),
+                )
                 .await
             {
                 Ok(SaveOutcome::Changed {
@@ -178,6 +204,17 @@ async fn process(store: &Store, drivers: &Drivers, cfg: &WorkerConfig, worker: &
             }
         }
     }
+}
+
+/// Lines of a snapshot that still look like secrets (positions only).
+pub fn secret_warnings(snapshot: &str) -> Vec<confvault_store::SecretWarning> {
+    confvault_core::secrets::find_unmasked(snapshot)
+        .into_iter()
+        .map(|w| confvault_store::SecretWarning {
+            line: i32::try_from(w.line).unwrap_or(i32::MAX),
+            kind: w.kind,
+        })
+        .collect()
 }
 
 /// Apply the retention policy about once an hour. Every worker checks; the

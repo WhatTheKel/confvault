@@ -31,12 +31,15 @@ pub struct Device {
     pub source_ref: Option<String>,
     /// Set when the device disappeared from its source: no more backups.
     pub retired_at: Option<DateTime<Utc>>,
+    /// Lines of the latest backup that still look like secrets.
+    #[schema(value_type = Option<Vec<crate::SecretWarning>>)]
+    pub secret_warnings: Option<sqlx::types::Json<Vec<crate::SecretWarning>>>,
 }
 
 const DEVICE_COLUMNS: &str = "d.id, d.hostname, d.host, d.port, d.transport, d.driver, d.device_group,
     c.name AS credential, d.enabled, d.source, d.interval_secs, d.next_run_at, d.last_attempt_at,
     d.last_success_at, d.last_status, d.last_error, d.last_duration_ms, d.consecutive_failures, d.host_key,
-    d.source_id, d.source_ref, d.retired_at";
+    d.source_id, d.source_ref, d.retired_at, d.secret_warnings";
 
 /// Filters for [`Store::list_devices_page`].
 #[derive(Debug, Clone, Default)]
@@ -46,7 +49,8 @@ pub struct DeviceFilter {
     /// Substring of hostname or address.
     pub search: Option<String>,
     pub group: Option<String>,
-    /// `ok`, `failed`, `never`, `disabled` or `retired`.
+    /// `ok`, `failed`, `never`, `disabled`, `retired` or `secrets`
+    /// (possible unmasked secrets).
     pub status: Option<String>,
     pub limit: i64,
     pub offset: i64,
@@ -224,7 +228,8 @@ impl Store {
                AND ($3::text IS NULL OR d.device_group = $3)
                AND (($4::text IS NULL OR $4 <> 'retired') = (d.retired_at IS NULL))
                AND ($4::text IS NULL OR $4 = 'retired' OR ($4 = 'never' AND d.last_status IS NULL)
-                    OR ($4 = 'disabled' AND NOT d.enabled) OR d.last_status = $4)
+                    OR ($4 = 'disabled' AND NOT d.enabled)
+                    OR ($4 = 'secrets' AND d.secret_warnings IS NOT NULL) OR d.last_status = $4)
              ORDER BY d.hostname LIMIT $5 OFFSET $6"
         );
         #[derive(sqlx::FromRow)]

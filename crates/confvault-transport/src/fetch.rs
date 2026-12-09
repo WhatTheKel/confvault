@@ -19,15 +19,19 @@ pub struct Fetched {
     pub host_key: Option<String>,
 }
 
+/// Log in, run the driver and return the snapshot. `mask_secrets` hides
+/// passwords and keys (off only when full backups were chosen).
 pub async fn fetch(
     t: &Target<'_>,
     driver: &Driver,
     creds: &Credentials,
     io_timeout: Duration,
+    mask_secrets: bool,
 ) -> Result<Fetched> {
     let opts = SessionOptions {
         read_timeout: io_timeout,
         inband_login: true,
+        mask_secrets,
     };
     match t.transport {
         "ssh" => {

@@ -40,6 +40,9 @@ pub struct SessionOptions {
     /// Answer `Username:` / `Password:` prompts in-band (Telnet, and SSH
     /// servers that accept "none" auth and then ask on the terminal).
     pub inband_login: bool,
+    /// Hide passwords and keys (driver rules plus the safety net). Off only
+    /// when an administrator chose full backups including secrets.
+    pub mask_secrets: bool,
 }
 
 impl Default for SessionOptions {
@@ -47,6 +50,7 @@ impl Default for SessionOptions {
         Self {
             read_timeout: Duration::from_secs(30),
             inband_login: false,
+            mask_secrets: true,
         }
     }
 }
@@ -124,14 +128,23 @@ pub async fn backup<C: Conn>(
         let _ = s.conn.send(format!("{exit}\n").as_bytes()).await;
     }
 
-    for rule in driver.cleanup.iter().chain(&driver.secrets) {
+    for rule in &driver.cleanup {
         snapshot = rule.apply(&snapshot);
     }
+    if opts.mask_secrets {
+        snapshot = crate::secrets::mask(Some(driver), &snapshot);
+    }
+    Ok(finish_snapshot(&snapshot))
+}
+
+/// The stored form of a snapshot: no trailing spaces or blank lines at the
+/// end, one final newline.
+pub fn finish_snapshot(snapshot: &str) -> String {
     let mut lines: Vec<&str> = snapshot.lines().map(str::trim_end).collect();
     while lines.last() == Some(&"") {
         lines.pop();
     }
-    Ok(lines.join("\n") + "\n")
+    lines.join("\n") + "\n"
 }
 
 struct Session<'a, C> {

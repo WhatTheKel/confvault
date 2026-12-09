@@ -202,6 +202,22 @@ export function Overview() {
         )}
       </Panel>
 
+      {o && o.counts.secret_warnings > 0 && (
+        <Link
+          to="/devices?status=secrets"
+          className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3 transition-colors hover:border-warn/60"
+        >
+          <span>
+            <span className="font-medium text-warn">
+              {num(o.counts.secret_warnings)} device{o.counts.secret_warnings === 1 ? "" : "s"} may have unmasked secrets in the latest
+              backup.
+            </span>{" "}
+            <span className="text-muted">Lines that look like a password, key or community were stored as they are.</span>
+          </span>
+          <ArrowRight size={15} className="shrink-0 text-warn" />
+        </Link>
+      )}
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.15fr_1fr]">
         <Panel>
           <PanelHeader title="Recent configuration changes" />

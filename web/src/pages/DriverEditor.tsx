@@ -386,6 +386,7 @@ function TestPanel({ yaml, valid }: { yaml: string; valid: boolean }) {
     output?: string | null;
     error?: string | null;
     took_ms: number;
+    secret_warnings?: { line: number; kind: string }[];
   } | null>(null);
   const [err, setErr] = useState<unknown>(null);
 
@@ -480,6 +481,13 @@ function TestPanel({ yaml, valid }: { yaml: string; valid: boolean }) {
                 result.output &&
                 `, ${num(result.output.split("\n").length)} lines`}
             </p>
+            {result.ok && result.secret_warnings && result.secret_warnings.length > 0 && (
+              <p role="alert" className="rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] text-warn">
+                Possible unmasked secret{result.secret_warnings.length === 1 ? "" : "s"}:{" "}
+                {result.secret_warnings.map((w) => `line ${w.line} (${w.kind})`).join(", ")}. Add a secrets rule for{" "}
+                {result.secret_warnings.length === 1 ? "it" : "them"}.
+              </p>
+            )}
             <pre className="max-h-[420px] overflow-auto rounded-md border border-line bg-surface-2 p-3 font-mono text-[12px] leading-[1.55] whitespace-pre">
               {result.ok ? result.output : result.error}
             </pre>

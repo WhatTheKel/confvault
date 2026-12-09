@@ -166,6 +166,9 @@ enum Cmd {
     User(UserCmd),
     /// Apply database migrations and exit.
     Migrate,
+    /// Whether backups hide passwords and keys; clean stored history.
+    #[command(subcommand)]
+    Secrets(SecretsCmd),
     /// Apply the retention policy now (workers also do this hourly).
     Prune {
         /// Only show what the saved policy would remove.
@@ -219,11 +222,30 @@ enum Cmd {
         timeout: u64,
         #[arg(long, default_value_t = 300)]
         device_timeout: u64,
+        /// Keep passwords and keys in the files (they are hidden by default).
+        #[arg(long)]
+        keep_secrets: bool,
     },
     /// List available drivers.
     Drivers,
     /// Validate driver YAML files.
     CheckDriver { files: Vec<PathBuf> },
+}
+
+#[derive(Subcommand)]
+enum SecretsCmd {
+    /// Show the setting and the last history clean-up.
+    Status,
+    /// Hide passwords and keys in backups (the default).
+    Hide,
+    /// Keep passwords and keys in backups, in clear text.
+    Keep,
+    /// Re-apply the current secret rules to all stored history.
+    Scrub {
+        /// Only count the versions that would change.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -603,6 +625,7 @@ async fn run() -> Result<()> {
             concurrency,
             timeout,
             device_timeout,
+            keep_secrets,
         } => {
             run_csv(
                 &drivers,
@@ -611,8 +634,76 @@ async fn run() -> Result<()> {
                 concurrency,
                 Duration::from_secs(timeout),
                 Duration::from_secs(device_timeout),
+                !keep_secrets,
             )
             .await
+        }
+        Cmd::Secrets(cmd) => {
+            let s = store(2).await?;
+            match cmd {
+                SecretsCmd::Status => {
+                    let p = s.secret_policy().await?;
+                    println!(
+                        "passwords and keys in backups: {}",
+                        if p.mask { "hidden" } else { "KEPT in clear text" }
+                    );
+                    println!(
+                        "devices with possible unmasked secrets: {}",
+                        s.devices_with_secret_warnings(None).await?
+                    );
+                    match s.last_scrub().await? {
+                        Some(r) => println!("last history clean-up: {}", serde_json::to_string(&r)?),
+                        None => println!("last history clean-up: never"),
+                    }
+                }
+                SecretsCmd::Hide | SecretsCmd::Keep => {
+                    let mask = matches!(cmd, SecretsCmd::Hide);
+                    let before = s.secret_policy().await?;
+                    let after = confvault_store::SecretPolicy { mask };
+                    s.set_secret_policy(&after, Some("cli")).await?;
+                    s.audit(&confvault_store::AuditEntry {
+                        actor: "cli".into(),
+                        actor_type: "system",
+                        action: "settings.secrets".into(),
+                        success: true,
+                        details: Some(serde_json::json!({ "before": before, "after": after })),
+                        ..Default::default()
+                    })
+                    .await?;
+                    println!(
+                        "{}",
+                        if mask {
+                            "passwords and keys will be hidden from the next backup on"
+                        } else {
+                            "passwords and keys will be KEPT in clear text from the next backup on"
+                        }
+                    );
+                }
+                SecretsCmd::Scrub { dry_run } => {
+                    anyhow::ensure!(
+                        s.secret_policy().await?.mask,
+                        "secrets are kept in backups; run `confvault secrets hide` first"
+                    );
+                    let live = LiveDrivers::new(drivers);
+                    confvault_api::refresh_drivers(&s, &live).await?;
+                    let r = confvault_api::routes_secrets::scrub(&s, &live.current(), dry_run)
+                        .await?
+                        .context("pruning or another clean-up is running; try again later")?;
+                    println!(
+                        "{} {} of {} version(s) on {} device(s){}",
+                        if dry_run { "would change" } else { "changed" },
+                        r.versions_changed,
+                        r.versions_checked,
+                        r.devices_changed,
+                        if dry_run {
+                            String::new()
+                        } else {
+                            format!("; freed {} old stored config(s) in {} ms", r.blobs_freed, r.took_ms)
+                        }
+                    );
+                }
+            }
+            Ok(())
         }
         Cmd::Drivers => {
             for d in drivers.iter() {
@@ -938,6 +1029,7 @@ async fn run_csv(
     concurrency: usize,
     io_timeout: Duration,
     device_timeout: Duration,
+    mask_secrets: bool,
 ) -> Result<()> {
     let mut rdr = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)
@@ -990,7 +1082,7 @@ async fn run_csv(
                     let t0 = Instant::now();
                     let f = tokio::time::timeout(
                         device_timeout,
-                        fetch(&target, &driver, &creds, io_timeout),
+                        fetch(&target, &driver, &creds, io_timeout, mask_secrets),
                     )
                     .await
                     .map_err(|_| anyhow::anyhow!("device timeout after {device_timeout:?}"))??;
