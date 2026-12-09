@@ -4,11 +4,13 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, call } from "../api/client";
 import { Button, ErrorNote, Field, Input } from "../components/ui";
+import { useVersion } from "../lib/version";
 
 export function Login() {
   const [params] = useSearchParams();
   const qc = useQueryClient();
   const sso = useQuery({ queryKey: ["sso-info"], queryFn: () => call(api.GET("/auth/sso")) });
+  const version = useVersion();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -82,6 +84,7 @@ export function Login() {
             </Button>
           </form>
         </div>
+        {version && <p className="mt-6 text-center font-mono text-[11.5px] text-faint">Confvault v{version}</p>}
       </div>
     </div>
   );

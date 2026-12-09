@@ -2614,6 +2614,29 @@
           }
         }
       }
+    },
+    "/version": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "The running Confvault version (public; shown on the login page).",
+        "operationId": "version_info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionInfo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
     }
   },
   "components": {
@@ -4779,6 +4802,18 @@
           "seq": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "VersionInfo": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "The running Confvault release, e.g. \"0.1.0\"."
           }
         }
       }

@@ -31,6 +31,7 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { api } from "../api/client";
 import { useCan, useMe } from "../lib/auth";
 import { useTheme, type Theme } from "../lib/theme";
+import { useVersion } from "../lib/version";
 import { cx } from "./ui";
 
 type Item = { to: string; label: string; icon: Icon; perm: string };
@@ -149,6 +150,7 @@ function UserMenu() {
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const version = useVersion();
   return (
     <div className="flex h-full flex-col" onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate?.()}>
       <div className="flex h-14 items-center gap-2.5 px-4">
@@ -156,6 +158,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <Vault size={16} weight="bold" />
         </span>
         <span className="text-[15px] font-semibold tracking-tight">Confvault</span>
+        {version && <span className="ml-auto font-mono text-[11.5px] text-faint">v{version}</span>}
       </div>
       <nav className="flex-1 overflow-y-auto px-2.5 pb-4">
         <NavGroup items={INVENTORY} />

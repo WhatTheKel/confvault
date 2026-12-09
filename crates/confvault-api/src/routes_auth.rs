@@ -23,6 +23,7 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(me))
         .routes(routes!(change_password))
         .routes(routes!(sso_info))
+        .routes(routes!(version_info))
         .routes(routes!(connection))
         .merge(oidc::router())
 }
@@ -250,6 +251,20 @@ async fn change_password(
     // update_user ended every session; start a fresh one for this browser.
     let jar = start_session(&s, jar, p.user_id, &client).await?;
     Ok((jar, StatusCode::NO_CONTENT))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct VersionInfo {
+    /// The running Confvault release, e.g. "0.1.0".
+    version: &'static str,
+}
+
+/// The running Confvault version (public; shown on the login page).
+#[utoipa::path(get, path = "/version", tag = "system", security(()), responses((status = 200, body = VersionInfo)))]
+async fn version_info() -> Json<VersionInfo> {
+    Json(VersionInfo {
+        version: env!("CARGO_PKG_VERSION"),
+    })
 }
 
 #[derive(Serialize, ToSchema)]

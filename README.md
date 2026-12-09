@@ -181,7 +181,7 @@ Base path `/api/v1`; the OpenAPI 3 document is at `/api/v1/openapi.json`.
 | Settings | `GET/PUT /settings/retention`, `POST /settings/retention/preview`, `POST /settings/retention/run` |
 | Notifications | `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST /notifications/channels/{id}/test` |
 | Git export | `GET/PUT /settings/git`, `POST /settings/git/ssh-key`, `DELETE /settings/git/host-key`, `POST /settings/git/run` |
-| System | `GET /audit` |
+| System | `GET /audit`, `GET /version` (no login needed) |
 
 **Authentication**
 
