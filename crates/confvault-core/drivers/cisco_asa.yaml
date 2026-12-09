@@ -1,0 +1,48 @@
+name: cisco_asa
+description: Cisco ASA (single or multiple context, Firepower in ASA mode)
+# "asa1>", "asa1#", "asa1/pri/act#" (failover), "asa1/admin#" (context).
+prompt: '^[\w.@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*<--- More --->\s*$'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - terminal pager 0
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '^\S+ up (?:\d+ (?:years?|days?|hours?|mins?|secs?)\s*)+$'
+      - pattern: '^failover cluster up '
+      - pattern: '^Configuration last modified by '
+  - show inventory
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^: Saved$'
+      - pattern: '^: Written by '
+      - pattern: '^Cryptochecksum:'
+secrets:
+  # The ASA already shows most secrets as *****; hashes and the rest go too.
+  - pattern: '^(enable password) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(passwd) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(username \S+ password) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server .*\bcommunity) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*?\bauth \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*\bpriv .*?) \S+$'
+    replace: '$1 <removed>'
+  - pattern: '^(ntp authentication-key \d+ \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(failover key(?: hex)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+(?:key|password|ldap-login-password|pre-shared-key|ikev1 pre-shared-key|ikev2 (?:local|remote)-authentication pre-shared-key)) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*neighbor \S+ password(?: \d+)?) \S+'
+    replace: '$1 <removed>'
+exit: exit

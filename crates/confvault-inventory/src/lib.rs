@@ -89,6 +89,12 @@ const BUILTIN_MAP: &[(&str, &str)] = &[
     ("fortios", "fortinet_fortios"),
     ("fortigate", "fortinet_fortios"),
     ("fortinet-fortios", "fortinet_fortios"),
+    ("asa", "cisco_asa"),
+    ("cisco-asa", "cisco_asa"),
+    ("iosxr", "cisco_iosxr"),
+    ("ios-xr", "cisco_iosxr"),
+    ("cisco-iosxr", "cisco_iosxr"),
+    ("cisco-ios-xr", "cisco_iosxr"),
 ];
 
 /// A device as read from a source, before mapping.

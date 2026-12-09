@@ -1,8 +1,40 @@
+# Build output
 /target
-/backups
-*.local.csv
-.env
-/data
 /web/node_modules
 /web/dist
+/web/coverage
 *.tsbuildinfo
+*.profraw
+lcov.info
+
+# Runtime state and secrets (database, TLS keys, Git export, settings)
+/data
+/backups
+.env
+.env.*
+!.env.example
+
+# Keys and certificates, wherever they end up
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+
+# Local device lists and Helm overrides with real hosts or passwords
+*.local.csv
+*.local.yaml
+deploy/helm/**/*.tgz
+deploy/helm/**/charts/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

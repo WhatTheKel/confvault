@@ -3,7 +3,7 @@
 Network device configuration backup, written in Rust.
 
 Status: **phase 12**. Working:
-- **Backups:** SSH/Telnet transports, a declarative driver engine with 5 built-in drivers, and drivers you write or customize in the GUI or API.
+- **Backups:** SSH/Telnet transports, a declarative driver engine with 7 built-in drivers (Cisco IOS/IOS-XE, NX-OS, IOS XR, ASA, Juniper Junos, Arista EOS, Fortinet FortiOS), and drivers you write or customize in the GUI or API.
 - **Storage:** PostgreSQL with deduplicated version history and diffs, encrypted credentials and SSH host-key pinning.
 - **Retention:** limits on version age and count, and cleanup of retired devices, set in the GUI.
 - **Git export:** every change as a commit in a Git repository, pushed over SSH (post-quantum key exchange) or HTTPS.
@@ -610,7 +610,7 @@ backreferences are not supported.
 - Login throttling is per username, so repeated wrong passwords can lock a user out for 15 minutes. SSO logins are not affected.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
 - `confvault drivers` and the one-off `run` mode see only built-in and file drivers, not those saved in the database.
-- FortiOS driver assumes non-VDOM mode; Junos driver assumes a CLI (not root shell) login.
+- FortiOS driver assumes non-VDOM mode; Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
 
 ## Development
 

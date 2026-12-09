@@ -302,19 +302,30 @@ mod tests {
         enabled: bool,
         awaiting_enable_pw: bool,
         pager_pending: Option<String>,
+        /// What the device shows when a reply fills the screen.
+        more: &'static str,
     }
 
     impl FakeDevice {
         fn new(replies: HashMap<&'static str, &'static str>) -> Self {
+            Self::with("R1>", " --More-- ", replies)
+        }
+
+        fn with(
+            prompt: &str,
+            more: &'static str,
+            replies: HashMap<&'static str, &'static str>,
+        ) -> Self {
             let mut out = VecDeque::new();
-            out.push_back(b"\r\nWelcome\r\nR1>".to_vec());
+            out.push_back(format!("\r\nWelcome\r\n{prompt}").into_bytes());
             Self {
                 out,
-                prompt: "R1>".into(),
+                prompt: prompt.into(),
                 replies,
                 enabled: false,
                 awaiting_enable_pw: false,
                 pager_pending: None,
+                more,
             }
         }
     }
@@ -339,7 +350,7 @@ mod tests {
                 self.awaiting_enable_pw = false;
                 if line == "enpw" {
                     self.enabled = true;
-                    self.prompt = "R1#".into();
+                    self.prompt = self.prompt.replace('>', "#");
                 }
                 self.out
                     .push_back(format!("\r\n{}", self.prompt).into_bytes());
@@ -355,7 +366,7 @@ mod tests {
             // long replies.
             let mut text = format!("{line}\r\n{}", body.replace('\n', "\r\n"));
             if let Some((first, rest)) = body.split_once("\n--PAGE--\n") {
-                text = format!("{line}\r\n{}\r\n --More-- ", first.replace('\n', "\r\n"));
+                text = format!("{line}\r\n{}\r\n{}", first.replace('\n', "\r\n"), self.more);
                 self.pager_pending = Some(rest.replace('\n', "\r\n"));
             } else {
                 text.push_str(&format!("\r\n{}", self.prompt));
@@ -425,6 +436,111 @@ mod tests {
             !snap.contains("terminal length"),
             "pre-command leaked: {snap}"
         );
+    }
+
+    #[tokio::test]
+    async fn asa_backup_enables_pages_cleans_and_masks() {
+        let drivers = Drivers::builtin().unwrap();
+        let asa = drivers.get("cisco_asa").unwrap();
+        let mut dev = FakeDevice::with(
+            "fw1/pri/act>",
+            "<--- More --->",
+            HashMap::from([
+                (
+                    "show version",
+                    "Cisco Adaptive Security Appliance Software Version 9.18(4)\nfw1 up 12 days 3 hours\nfailover cluster up 40 days 1 hour\nConfiguration last modified by enable_15 at 10:20:11.123 UTC Mon Dec 8 2026",
+                ),
+                ("show inventory", "Name: \"Chassis\", DESCR: \"ASA 5516-X\""),
+                (
+                    "show running-config",
+                    ": Saved\n:\n: Serial Number: JAD1234\n: Written by enable_15 at 10:20:11 UTC Mon Dec 8 2026\nASA Version 9.18(4)\nhostname fw1\nenable password $sha512$5000$abc pbkdf2\npasswd 2KFQnbNIdI.2KYOU encrypted\nusername admin password $sha512$5000$xyz pbkdf2 privilege 15\n--PAGE--\naaa-server TAC (inside) host 10.0.0.9\n key TacKey1\nsnmp-server host inside 10.0.0.5 community PubComm version 2c\nsnmp-server user u1 G1 v3 encrypted auth sha AUTHHASH priv aes 256 PRIVHASH\nntp authentication-key 1 md5 NtpKey1\nfailover key hex 0123abcd\ntunnel-group 1.2.3.4 ipsec-attributes\n ikev1 pre-shared-key Psk1\n ikev2 remote-authentication pre-shared-key Psk2\nCryptochecksum:0a1b2c3d\n: end",
+                ),
+            ]),
+        );
+        let snap = backup(&mut dev, &asa, &creds(), &SessionOptions::default())
+            .await
+            .unwrap();
+
+        assert!(dev.enabled);
+        assert!(snap.contains("Version 9.18(4)"), "{snap}");
+        for gone in [
+            " up 12 days",
+            "failover cluster up",
+            "last modified",
+            ": Saved",
+            ": Written by",
+            "Cryptochecksum",
+            "More",
+            "fw1/pri/act#",
+            "terminal pager",
+        ] {
+            assert!(!snap.contains(gone), "{gone:?} left in: {snap}");
+        }
+        assert!(snap.contains(": Serial Number: JAD1234"), "{snap}");
+        for secret in [
+            "$sha512", "2KFQnb", "TacKey1", "PubComm", "AUTHHASH", "PRIVHASH", "NtpKey1",
+            "0123abcd", "Psk1", "Psk2",
+        ] {
+            assert!(!snap.contains(secret), "{secret:?} leaked: {snap}");
+        }
+        assert!(snap.contains("enable password <removed> pbkdf2"), "{snap}");
+        assert!(
+            snap.contains("username admin password <removed> pbkdf2 privilege 15"),
+            "{snap}"
+        );
+        assert!(
+            snap.contains("snmp-server host inside 10.0.0.5 community <removed> version 2c"),
+            "{snap}"
+        );
+        assert!(snap.contains(" ikev1 pre-shared-key <removed>"), "{snap}");
+        assert!(snap.contains(": end"), "{snap}");
+    }
+
+    #[tokio::test]
+    async fn iosxr_backup_drops_timestamps_and_masks() {
+        let drivers = Drivers::builtin().unwrap();
+        let xr = drivers.get("cisco_iosxr").unwrap();
+        let mut dev = FakeDevice::with(
+            "RP/0/RSP0/CPU0:pe1#",
+            " --More-- ",
+            HashMap::from([
+                (
+                    "show version",
+                    "Tue Dec  9 10:00:00.123 UTC\nCisco IOS XR Software, Version 7.9.2\npe1 uptime is 3 weeks, 2 days\nSystem uptime is 3 weeks",
+                ),
+                ("show inventory", "NAME: \"Rack 0\", DESCR: \"ASR 9906\""),
+                (
+                    "show running-config",
+                    "Tue Dec  9 10:00:01.456 UTC\nBuilding configuration...\n!! IOS XR Configuration 7.9.2\n!! Last configuration change at Mon Dec  8 09:00:00 2026 by admin\n!\nhostname pe1\nusername admin\n group root-lr\n secret 10 $6$salt$hash\n!\n--PAGE--\ntacacs-server host 10.0.0.9 port 49\n key 7 0822455D0A16\n!\nsnmp-server community PubComm RO\nkey chain KC\n key 1\n  key-string password 13061E010803\n!\nrouter bgp 65000\n neighbor 10.1.1.1\n  password encrypted 1511021F0725\n!\nend",
+                ),
+            ]),
+        );
+        let snap = backup(&mut dev, &xr, &creds(), &SessionOptions::default())
+            .await
+            .unwrap();
+
+        assert!(snap.contains("Version 7.9.2"), "{snap}");
+        assert!(snap.contains("!! IOS XR Configuration 7.9.2"), "{snap}");
+        for gone in [
+            "Tue Dec",
+            "uptime is",
+            "Building configuration",
+            "Last configuration change",
+            "More",
+            "CPU0:pe1#",
+            "terminal",
+        ] {
+            assert!(!snap.contains(gone), "{gone:?} left in: {snap}");
+        }
+        for secret in ["$6$salt", "0822455D0A16", "PubComm", "13061E010803", "1511021F0725"] {
+            assert!(!snap.contains(secret), "{secret:?} leaked: {snap}");
+        }
+        assert!(snap.contains(" secret 10 <removed>"), "{snap}");
+        assert!(snap.contains(" key 7 <removed>"), "{snap}");
+        assert!(snap.contains("\n key 1\n"), "key-chain id kept: {snap}");
+        assert!(snap.contains("  key-string password <removed>"), "{snap}");
+        assert!(snap.contains("  password encrypted <removed>"), "{snap}");
+        assert!(snap.contains("snmp-server community <removed> RO"), "{snap}");
     }
 
     #[tokio::test]

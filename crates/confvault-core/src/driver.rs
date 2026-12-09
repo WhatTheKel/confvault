@@ -287,6 +287,11 @@ const BUILTIN: &[(&str, &str)] = &[
         "fortinet_fortios.yaml",
         include_str!("../drivers/fortinet_fortios.yaml"),
     ),
+    ("cisco_asa.yaml", include_str!("../drivers/cisco_asa.yaml")),
+    (
+        "cisco_iosxr.yaml",
+        include_str!("../drivers/cisco_iosxr.yaml"),
+    ),
 ];
 
 /// Where a driver definition came from.

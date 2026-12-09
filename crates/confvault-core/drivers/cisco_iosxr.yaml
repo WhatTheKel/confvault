@@ -1,0 +1,46 @@
+name: cisco_iosxr
+description: Cisco IOS XR (ASR 9000, NCS, 8000, XRv)
+# "RP/0/RSP0/CPU0:pe1#". XR has no enable mode: rights come from task groups.
+prompt: '^[\w.@()/:-]{1,80}#\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*--More--\s*$'
+pre_commands:
+  - terminal length 0
+  - terminal width 512
+  # XR prints the time before each command's output; turn it off.
+  - terminal exec prompt no-timestamp
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: ' uptime is '
+      - pattern: '^System uptime is '
+  - show inventory
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^Building configuration'
+      - pattern: '^!! Last configuration change at '
+cleanup:
+  # The per-command timestamp, for releases without "no-timestamp".
+  - pattern: '^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +\d{1,2} \d{2}:\d{2}:\d{2}(?:\.\d+)? \S+$'
+secrets:
+  # Under "username": " secret 10 $6$..." and " password 7 ...".
+  - pattern: '^(\s*(?:secret|password)(?: \d+| encrypted| clear)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community(?: encrypted| clear)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*?\bauth \S+(?: encrypted| clear)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*\bpriv \S+(?: 128| 192| 256)?(?: encrypted| clear)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:tacacs|radius)-server .*\bkey(?: \d+| encrypted| clear)?) \S+'
+    replace: '$1 <removed>'
+  # Indented " key 7 ...", " key-string password ...", " pre-shared-key ...",
+  # but not key-chain ids like " key 1".
+  - pattern: '^(\s+(?:key|key-string|pre-shared-key)(?: \d+| password| encrypted| clear)) \S+$'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+(?:key-string|pre-shared-key)) \S+$'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+key) [^0-9\s]\S*$'
+    replace: '$1 <removed>'
+exit: exit
