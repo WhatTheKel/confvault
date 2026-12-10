@@ -16,6 +16,8 @@ pub struct DeviceGroup {
     /// Most devices of this group backed up at the same time; `null` = no
     /// limit beyond the workers' own concurrency.
     pub max_concurrent: Option<i32>,
+    /// Jump host the group's devices go through, unless a device names its own.
+    pub jump_host: Option<String>,
     pub updated_at: Option<DateTime<Utc>>,
     pub updated_by: Option<String>,
 }
@@ -36,8 +38,9 @@ impl Store {
             SELECT COALESCE(c.name, g.name) AS name,
                    COALESCE(c.devices, 0) AS devices, COALESCE(c.running, 0) AS running,
                    COALESCE(c.waiting, 0) AS waiting,
-                   g.max_concurrent, g.updated_at, g.updated_by
+                   g.max_concurrent, j.name AS jump_host, g.updated_at, g.updated_by
             FROM counts c FULL JOIN device_groups g ON g.name = c.name
+            LEFT JOIN jump_hosts j ON j.id = g.jump_host_id
             WHERE $1::text[] IS NULL OR COALESCE(c.name, g.name) = ANY($1)
             ORDER BY 1",
         )
@@ -68,11 +71,15 @@ impl Store {
                 Ok(())
             }
             None => {
-                sqlx::query("DELETE FROM device_groups WHERE name = $1")
-                    .bind(name)
-                    .execute(&self.pool)
-                    .await?;
-                Ok(())
+                sqlx::query(
+                    "UPDATE device_groups SET max_concurrent = NULL, updated_by = $2, updated_at = now()
+                     WHERE name = $1",
+                )
+                .bind(name)
+                .bind(by)
+                .execute(&self.pool)
+                .await?;
+                self.drop_empty_group_rows().await
             }
         }
     }

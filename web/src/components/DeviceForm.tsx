@@ -13,10 +13,11 @@ type Form = {
   driver: string;
   group: string;
   credential: string;
+  jump_host: string;
   enabled: boolean;
 };
 
-const blank: Form = { hostname: "", host: "", port: "", transport: "ssh", driver: "", group: "default", credential: "", enabled: true };
+const blank: Form = { hostname: "", host: "", port: "", transport: "ssh", driver: "", group: "default", credential: "", jump_host: "", enabled: true };
 
 function fromDevice(d: Device): Form {
   return {
@@ -27,6 +28,7 @@ function fromDevice(d: Device): Form {
     driver: d.driver,
     group: d.device_group,
     credential: d.credential ?? "",
+    jump_host: d.jump_host ?? "",
     enabled: d.enabled,
   };
 }
@@ -66,6 +68,11 @@ export function DeviceForm({
     queryFn: () => call(api.GET("/credentials")),
     enabled: open && can("credentials:read"),
   });
+  const jumps = useQuery({
+    queryKey: ["jump-hosts"],
+    queryFn: () => call(api.GET("/jump-hosts")),
+    enabled: open && can("credentials:read"),
+  });
   useEffect(() => {
     if (!f.driver && drivers.data?.length) setF((x) => ({ ...x, driver: drivers.data[0].name }));
   }, [drivers.data, f.driver]);
@@ -83,6 +90,7 @@ export function DeviceForm({
       driver: f.driver,
       group: f.group.trim() || "default",
       credential: f.credential || null,
+      jump_host: f.jump_host,
       enabled: f.enabled,
     };
     try {
@@ -198,6 +206,24 @@ export function DeviceForm({
             )
           }
         </Field>
+        {(jumps.data?.length || f.jump_host) && (
+          <Field label="Jump host" className="sm:col-span-6" help="Reach the device through an SSH bastion. Leave on the group's setting to use the jump host set on its device group, if any.">
+            {(id) =>
+              jumps.data ? (
+                <Select id={id} value={f.jump_host} onChange={(e) => up("jump_host", e.target.value)}>
+                  <option value="">The group's setting</option>
+                  {jumps.data.map((j) => (
+                    <option key={j.name} value={j.name}>
+                      {j.name} ({j.host})
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input id={id} className="font-mono" value={f.jump_host} onChange={(e) => up("jump_host", e.target.value)} placeholder="The group's setting" />
+              )
+            }
+          </Field>
+        )}
         <div className="sm:col-span-6">
           <Switch checked={f.enabled} onChange={(v) => up("enabled", v)} label="Back up on schedule" />
         </div>

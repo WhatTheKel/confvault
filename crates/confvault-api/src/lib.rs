@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod error;
 pub mod gitexport;
+pub mod metrics;
 pub mod notify;
 mod oidc;
 mod routes_admin;
@@ -15,6 +16,7 @@ mod routes_devices;
 mod routes_drivers;
 mod routes_git;
 mod routes_groups;
+mod routes_jump;
 mod routes_notify;
 pub mod routes_secrets;
 pub mod routes_settings;
@@ -24,6 +26,17 @@ mod web;
 
 pub use auth::password;
 pub use oidc::OidcConfig;
+pub use routes_jump::jump_spec;
+
+/// For `Option<Option<T>>` fields: a field that is present (even `null`)
+/// becomes `Some`, so leaving it out (`None`) can mean "unchanged".
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(d).map(Some)
+}
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -169,6 +182,7 @@ fn api_parts() -> (Router<AppState>, utoipa::openapi::OpenApi) {
         .merge(routes_git::router())
         .merge(routes_notify::router())
         .merge(routes_groups::router())
+        .merge(routes_jump::router())
         .split_for_parts()
 }
 
@@ -203,6 +217,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/healthz", axum::routing::get(|| async { "ok" }))
         .route("/readyz", axum::routing::get(routes_admin::ready))
+        .route("/metrics", axum::routing::get(metrics::handler))
         .fallback(web::serve)
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
         .layer(header("content-security-policy", web::CSP))

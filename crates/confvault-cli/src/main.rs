@@ -924,6 +924,8 @@ struct ImportRow {
     group: Option<String>,
     #[serde(default)]
     credential: Option<String>,
+    #[serde(default)]
+    jump_host: Option<String>,
 }
 
 async fn device(s: &Store, drivers: &Drivers, cmd: DeviceCmd) -> Result<()> {
@@ -950,6 +952,7 @@ async fn device(s: &Store, drivers: &Drivers, cmd: DeviceCmd) -> Result<()> {
                 if transport != "ssh" && transport != "telnet" {
                     bail!("row {}: transport must be ssh or telnet", i + 2);
                 }
+                let hostname = row.hostname.clone();
                 s.upsert_device(&NewDevice {
                     hostname: row.hostname,
                     host: row.host,
@@ -965,6 +968,11 @@ async fn device(s: &Store, drivers: &Drivers, cmd: DeviceCmd) -> Result<()> {
                 })
                 .await
                 .with_context(|| format!("row {}", i + 2))?;
+                if let Some(j) = row.jump_host.as_deref().filter(|j| !j.is_empty()) {
+                    s.set_device_jump_host(&hostname, Some(j))
+                        .await
+                        .with_context(|| format!("row {}", i + 2))?;
+                }
                 n += 1;
             }
             println!("{n} devices imported");
@@ -1087,6 +1095,8 @@ async fn run_csv(
                             .filter(|t| !t.is_empty())
                             .unwrap_or("ssh"),
                         trusted_host_key: None,
+                        private_key: None,
+                        via: None,
                     };
                     let t0 = Instant::now();
                     let f = tokio::time::timeout(

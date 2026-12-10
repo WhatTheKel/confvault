@@ -61,11 +61,17 @@ async fn list_credentials(
 #[derive(Deserialize, ToSchema)]
 struct CredentialInput {
     username: String,
+    /// May be empty when `private_key` is given.
+    #[serde(default)]
     password: String,
     enable_password: Option<String>,
+    /// Unencrypted SSH private key (OpenSSH or PEM), tried before the
+    /// password. Leave it out for none.
+    private_key: Option<String>,
 }
 
-/// Create or replace a credential set. Secrets are write-only.
+/// Create or replace a credential set. Secrets are write-only; the public
+/// half of a private key is returned by the list so it can be installed.
 ///
 /// Permission: `credentials:write`.
 #[utoipa::path(put, path = "/credentials/{name}", tag = "credentials", request_body = CredentialInput,
@@ -77,24 +83,35 @@ async fn set_credential(
     Json(c): Json<CredentialInput>,
 ) -> ApiResult<StatusCode> {
     p.require("credentials:write")?;
-    if name.is_empty() || c.username.is_empty() || c.password.is_empty() {
+    let private_key = c
+        .private_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty());
+    if name.is_empty() || c.username.is_empty() || (c.password.is_empty() && private_key.is_none())
+    {
         return Err(ApiError::bad_request(
-            "name, username and password are required",
+            "name, username and a password or private key are required",
         ));
     }
+    let public_key = private_key
+        .map(confvault_transport::ssh::public_key_of)
+        .transpose()
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
     s.store
-        .upsert_credential(
+        .upsert_credential_with_key(
             &name,
             &c.username,
             &c.password,
             c.enable_password.as_deref().filter(|e| !e.is_empty()),
+            private_key.zip(public_key.as_deref()),
         )
         .await?;
     s.store
         .audit(&p.audit(
             "credential.set",
             Some(name),
-            Some(serde_json::json!({"username": c.username})),
+            Some(serde_json::json!({"username": c.username, "ssh_key": public_key.is_some()})),
         ))
         .await?;
     Ok(StatusCode::NO_CONTENT)

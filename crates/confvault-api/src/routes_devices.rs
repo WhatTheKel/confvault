@@ -101,6 +101,10 @@ struct DeviceInput {
     /// Credential set name; omit to use the set named `default`.
     credential: Option<String>,
     enabled: Option<bool>,
+    /// Jump host to reach the device through. Leave it out to keep the
+    /// current one; `""` to use the group's (or none). Can be set on
+    /// devices from an inventory source too.
+    jump_host: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -153,6 +157,22 @@ fn validate(s: &AppState, hostname: &str, d: DeviceInput) -> ApiResult<(NewDevic
     ))
 }
 
+/// Apply a `jump_host` field: `None` keeps the current one, `""` clears it.
+async fn apply_jump_host(s: &AppState, hostname: &str, jump: Option<&str>) -> ApiResult<()> {
+    if let Some(j) = jump {
+        s.store
+            .set_device_jump_host(hostname, Some(j).filter(|j| !j.is_empty()))
+            .await
+            .map_err(|e| match e {
+                confvault_store::StoreError::NotFound(m) => {
+                    ApiError::bad_request(format!("{m} does not exist"))
+                }
+                e => e.into(),
+            })?;
+    }
+    Ok(())
+}
+
 async fn device_for(s: &AppState, p: &Principal, hostname: &str, perm: &str) -> ApiResult<Device> {
     let d = s.store.device(hostname).await?;
     p.require_in_group(perm, &d.device_group, hostname)?;
@@ -170,6 +190,13 @@ async fn create_device(
     Json(input): Json<NewDeviceInput>,
 ) -> ApiResult<(StatusCode, Json<Device>)> {
     p.require("devices:write")?;
+    let jump = input.device.jump_host.clone();
+    if let Some(j) = jump.as_deref().filter(|j| !j.is_empty()) {
+        s.store
+            .jump_host(j)
+            .await
+            .map_err(|_| ApiError::bad_request(format!("jump host {j:?} does not exist")))?;
+    }
     let (nd, enabled) = validate(&s, &input.hostname, input.device)?;
     if !p.can_in_group("devices:write", &nd.device_group) {
         return Err(ApiError::forbidden(format!(
@@ -181,6 +208,7 @@ async fn create_device(
     if enabled == Some(false) {
         s.store.set_enabled(&nd.hostname, false).await?;
     }
+    apply_jump_host(&s, &nd.hostname, jump.as_deref()).await?;
     s.store
         .audit(&p.audit(
             "device.create",
@@ -220,6 +248,7 @@ async fn update_device(
     Json(input): Json<DeviceInput>,
 ) -> ApiResult<Json<Device>> {
     let old = device_for(&s, &p, &hostname, "devices:write").await?;
+    let jump = input.jump_host.clone();
     let (nd, enabled) = validate(&s, &hostname, input)?;
     if old.source_id.is_some() {
         // Owned by an inventory source: only the local on/off switch may change.
@@ -231,18 +260,19 @@ async fn update_device(
             && nd.credential == old.credential;
         if !same {
             return Err(ApiError::conflict(format!(
-                "device {hostname:?} is managed by inventory source {:?}; change it there (only `enabled` can be set here)",
+                "device {hostname:?} is managed by inventory source {:?}; change it there (only `enabled` and `jump_host` can be set here)",
                 old.source
             )));
         }
         if let Some(e) = enabled {
             s.store.set_enabled(&hostname, e).await?;
         }
+        apply_jump_host(&s, &hostname, jump.as_deref()).await?;
         s.store
             .audit(&p.audit(
                 "device.update",
                 Some(hostname.clone()),
-                Some(serde_json::json!({"enabled": enabled})),
+                Some(serde_json::json!({"enabled": enabled, "jump_host": jump})),
             ))
             .await?;
         return Ok(Json(s.store.device(&hostname).await?));
@@ -257,6 +287,7 @@ async fn update_device(
     if let Some(e) = enabled {
         s.store.set_enabled(&hostname, e).await?;
     }
+    apply_jump_host(&s, &hostname, jump.as_deref()).await?;
     s.store
         .audit(&p.audit("device.update", Some(hostname.clone()), None))
         .await?;
@@ -337,6 +368,8 @@ struct ImportRow {
     group: Option<String>,
     #[serde(default)]
     credential: Option<String>,
+    #[serde(default)]
+    jump_host: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -345,7 +378,8 @@ struct ImportResult {
 }
 
 /// Add or update devices from CSV (`text/csv` body). Columns:
-/// `hostname,host,driver` and optional `transport,port,group,credential`.
+/// `hostname,host,driver` and optional `transport,port,group,credential,jump_host`.
+/// An empty `jump_host` keeps the device's current one.
 /// All rows are validated before any is saved.
 ///
 /// Permission: `devices:write` in each imported device's group.
@@ -369,6 +403,13 @@ async fn import_devices(
             "password columns are not accepted; use credential sets",
         ));
     }
+    let jump_hosts: std::collections::HashSet<String> = s
+        .store
+        .list_jump_hosts()
+        .await?
+        .into_iter()
+        .map(|j| j.name)
+        .collect();
     let mut devices = Vec::new();
     for (i, row) in rdr.deserialize::<ImportRow>().enumerate() {
         let line = i + 2;
@@ -384,9 +425,17 @@ async fn import_devices(
                 group: r.group,
                 credential: r.credential,
                 enabled: None,
+                jump_host: None,
             },
         )
         .map_err(|e| ApiError::bad_request(format!("line {line}: {}", e.message)))?;
+        if let Some(j) = r.jump_host.as_deref().filter(|j| !j.is_empty())
+            && !jump_hosts.contains(j)
+        {
+            return Err(ApiError::bad_request(format!(
+                "line {line}: jump host {j:?} does not exist"
+            )));
+        }
         if !p.can_in_group("devices:write", &nd.device_group) {
             return Err(ApiError::forbidden(format!(
                 "line {line}: missing permission devices:write for group {:?}",
@@ -409,11 +458,12 @@ async fn import_devices(
                 nd.hostname, existing.source
             )));
         }
-        devices.push(nd);
+        devices.push((nd, r.jump_host));
     }
-    for mut nd in devices.iter().cloned() {
+    for (mut nd, jump) in devices.iter().cloned() {
         nd.source = "csv".into();
         s.store.upsert_device(&nd).await?;
+        apply_jump_host(&s, &nd.hostname, jump.as_deref()).await?;
     }
     s.store
         .audit(&p.audit(

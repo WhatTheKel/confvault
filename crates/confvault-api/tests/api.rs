@@ -1316,3 +1316,340 @@ async fn secrets_setting_warnings_and_history_clean_up() {
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn prometheus_metrics() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.device("sw1", "default").await;
+    t.device("sw2", "default").await;
+    t.device("fw1", "dc \"east\"").await;
+
+    let scrape = |auth: Option<String>| {
+        let app = t.app.clone();
+        async move {
+            let mut req = Request::builder().uri("/metrics");
+            if let Some(k) = auth {
+                req = req.header(header::AUTHORIZATION, format!("Bearer {k}"));
+            }
+            let res = app.oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+            let st = res.status();
+            let ctype = res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(|v| v.to_str().unwrap().to_string());
+            let body = res.into_body().collect().await.unwrap().to_bytes();
+            (st, ctype, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    let key = |perms: Value| {
+        let (t, admin) = (&t, admin.clone());
+        async move {
+            let (st, k, _) = t
+                .call(
+                    "POST",
+                    "/api-keys",
+                    Auth::Cookie(&admin),
+                    Some(json!({"name": "prom", "permissions": perms})),
+                )
+                .await;
+            assert_eq!(st, StatusCode::CREATED, "{k}");
+            k["token"].as_str().unwrap().to_string()
+        }
+    };
+
+    assert_eq!(scrape(None).await.0, StatusCode::UNAUTHORIZED);
+    let reader = key(json!(["devices:read"])).await;
+    assert_eq!(scrape(Some(reader)).await.0, StatusCode::FORBIDDEN);
+
+    let (st, ctype, body) = scrape(Some(key(json!(["metrics:read"])).await)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(ctype.unwrap().starts_with("text/plain; version=0.0.4"));
+    for line in [
+        "# TYPE confvault_devices gauge",
+        r#"confvault_devices{group="default",status="never"} 2"#,
+        r#"confvault_devices{group="default",status="ok"} 0"#,
+        r#"confvault_devices{group="dc \"east\"",status="never"} 1"#,
+        r#"confvault_backups_due{group="default"} 2"#,
+        r#"confvault_backups_running{group="default"} 0"#,
+        r#"confvault_config_changes_last_hour{group="default"} 0"#,
+    ] {
+        assert!(
+            body.lines().any(|l| l == line),
+            "missing {line:?} in\n{body}"
+        );
+    }
+    assert!(body.contains(r#"confvault_oldest_backup_age_seconds{group="default"} "#));
+    assert!(!body.contains("sw1"), "no per-device labels");
+}
+
+#[tokio::test]
+async fn jump_hosts_keys_and_claims() {
+    let Some(t) = T::new().await else { return };
+    let c = t.login("admin", ADMIN_PW).await;
+    let call = |m: &'static str, u: String, b: Option<Value>| {
+        let (t, c) = (&t, c.clone());
+        async move {
+            let (st, v, _) = t.call(m, &u, Auth::Cookie(&c), b).await;
+            (st, v)
+        }
+    };
+
+    // A credential set with only a key: the public half is shown.
+    let key = confvault_transport::ssh::generate_ed25519("cv").unwrap();
+    let (st, v) = call(
+        "PUT",
+        "/credentials/jumpkey".into(),
+        Some(json!({"username": "jump", "private_key": key.0})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "{v}");
+    let (_, list) = call("GET", "/credentials".into(), None).await;
+    let set = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "jumpkey")
+        .unwrap();
+    assert_eq!(set["public_key"], json!(key.1));
+    let (st, _) = call(
+        "PUT",
+        "/credentials/bad".into(),
+        Some(json!({"username": "x", "private_key": "not a key"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        "PUT",
+        "/credentials/nothing".into(),
+        Some(json!({"username": "x"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "a password or key is required");
+    t.store
+        .upsert_credential("default", "dev", "devpw", None)
+        .await
+        .unwrap();
+
+    // Jump hosts.
+    let (st, _) = call(
+        "PUT",
+        "/jump-hosts/bastion".into(),
+        Some(json!({"host": "10.0.0.1", "credential": "missing"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, j) = call(
+        "PUT",
+        "/jump-hosts/bastion".into(),
+        Some(json!({"host": "10.0.0.1", "port": 2222, "credential": "jumpkey"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{j}");
+    assert_eq!(
+        (j["port"].clone(), j["host_key"].clone()),
+        (json!(2222), Value::Null)
+    );
+    call(
+        "PUT",
+        "/jump-hosts/site-b".into(),
+        Some(json!({"host": "10.0.0.2", "credential": "jumpkey"})),
+    )
+    .await;
+
+    // Group default, device override, CSV.
+    t.device("r1", "branch").await;
+    t.device("r2", "branch").await;
+    t.device("r3", "core").await;
+    let (st, g) = call(
+        "PUT",
+        "/groups/branch".into(),
+        Some(json!({"jump_host": "bastion"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{g}");
+    assert_eq!(
+        (g["jump_host"].clone(), g["max_concurrent"].clone()),
+        (json!("bastion"), Value::Null)
+    );
+    let (_, g) = call(
+        "PUT",
+        "/groups/branch".into(),
+        Some(json!({"max_concurrent": 5})),
+    )
+    .await;
+    assert_eq!(
+        (g["jump_host"].clone(), g["max_concurrent"].clone()),
+        (json!("bastion"), json!(5)),
+        "fields left out are kept"
+    );
+    let (st, d) = call(
+        "PUT",
+        "/devices/r2".into(),
+        Some(json!({"host": "192.0.2.1", "driver": "cisco_ios", "group": "branch", "jump_host": "site-b"})),
+    )
+    .await;
+    assert_eq!(
+        (st, d["jump_host"].clone()),
+        (StatusCode::OK, json!("site-b"))
+    );
+    let (st, _) = call(
+        "PUT",
+        "/devices/r3".into(),
+        Some(json!({"host": "192.0.2.1", "driver": "cisco_ios", "group": "core", "jump_host": "nope"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let import = |csv: &'static str| {
+        let (app, c) = (t.app.clone(), c.clone());
+        async move {
+            let req = Request::post("/api/v1/devices/import")
+                .header(header::COOKIE, format!("confvault_session={c}"))
+                .header("x-confvault-csrf", "1")
+                .header(header::CONTENT_TYPE, "text/csv")
+                .body(Body::from(csv))
+                .unwrap();
+            app.oneshot(req).await.unwrap().status()
+        }
+    };
+    assert_eq!(
+        import("hostname,host,driver,group,jump_host\nr4,10.0.1.4,cisco_ios,core,ghost\n").await,
+        StatusCode::BAD_REQUEST
+    );
+    assert!(t.store.device("r4").await.is_err(), "nothing saved");
+    assert_eq!(
+        import("hostname,host,driver,group,jump_host\nr4,10.0.1.4,cisco_ios,core,site-b\n").await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        t.store.device("r4").await.unwrap().jump_host.as_deref(),
+        Some("site-b")
+    );
+
+    // Claims carry the effective jump host and its decrypted login.
+    let jobs = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let jump_of = |h: &str| {
+        jobs.iter()
+            .find(|j| j.device.hostname == h)
+            .unwrap()
+            .jump
+            .as_ref()
+            .map(|j| {
+                (
+                    j.name.clone(),
+                    j.username.clone(),
+                    j.private_key.is_some(),
+                    j.port,
+                )
+            })
+    };
+    assert_eq!(
+        jump_of("r1"),
+        Some(("bastion".into(), "jump".into(), true, Some(2222))),
+        "the group's"
+    );
+    assert_eq!(
+        jump_of("r2"),
+        Some(("site-b".into(), "jump".into(), true, None)),
+        "its own"
+    );
+    assert_eq!(jump_of("r3"), None);
+    assert_eq!(
+        jump_of("r4"),
+        Some(("site-b".into(), "jump".into(), true, None)),
+        "from CSV"
+    );
+    assert_eq!(
+        jobs.iter()
+            .find(|j| j.device.hostname == "r1")
+            .unwrap()
+            .password,
+        "devpw"
+    );
+
+    // Pinning, and forgetting the key when the address changes.
+    let id = jobs
+        .iter()
+        .find(|j| j.device.hostname == "r1")
+        .unwrap()
+        .jump
+        .as_ref()
+        .unwrap()
+        .id;
+    t.store
+        .pin_jump_host_key(id, "ssh-ed25519 AAAA first")
+        .await
+        .unwrap();
+    t.store
+        .pin_jump_host_key(id, "ssh-ed25519 AAAA second")
+        .await
+        .unwrap();
+    let (_, list) = call("GET", "/jump-hosts".into(), None).await;
+    let b = &list.as_array().unwrap()[0];
+    assert_eq!(
+        b["host_key"], "ssh-ed25519 AAAA first",
+        "first key stays pinned"
+    );
+    assert_eq!(
+        (b["devices"].clone(), b["groups"].clone()),
+        (json!(0), json!(["branch"]))
+    );
+    call(
+        "PUT",
+        "/jump-hosts/bastion".into(),
+        Some(json!({"host": "10.0.0.1", "port": 2222, "credential": "jumpkey"})),
+    )
+    .await;
+    assert_eq!(
+        t.store
+            .jump_host("bastion")
+            .await
+            .unwrap()
+            .host_key
+            .as_deref(),
+        Some("ssh-ed25519 AAAA first")
+    );
+    call(
+        "PUT",
+        "/jump-hosts/bastion".into(),
+        Some(json!({"host": "10.0.0.9", "port": 2222, "credential": "jumpkey"})),
+    )
+    .await;
+    assert_eq!(
+        t.store.jump_host("bastion").await.unwrap().host_key,
+        None,
+        "new address"
+    );
+
+    // In use: neither the jump host nor its credential set can go.
+    let (st, v) = call("DELETE", "/jump-hosts/bastion".into(), None).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{v}");
+    let (st, _) = call("DELETE", "/credentials/jumpkey".into(), None).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    // Clearing the group's jump host and limit removes the group row.
+    call(
+        "PUT",
+        "/groups/branch".into(),
+        Some(json!({"jump_host": null, "max_concurrent": null})),
+    )
+    .await;
+    let (_, g) = call("GET", "/groups".into(), None).await;
+    let branch = g
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"] == "branch")
+        .unwrap();
+    assert_eq!(
+        (branch["jump_host"].clone(), branch["updated_at"].clone()),
+        (Value::Null, Value::Null)
+    );
+    let (st, _) = call("DELETE", "/jump-hosts/bastion".into(), None).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, audit) = call("GET", "/audit?action=jump_host.delete".into(), None).await;
+    assert_eq!(audit.as_array().unwrap().len(), 1, "{audit}");
+}

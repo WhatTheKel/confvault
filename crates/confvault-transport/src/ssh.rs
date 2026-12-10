@@ -3,7 +3,7 @@
 use crate::TransportError;
 use confvault_core::Conn;
 use russh::client::{self, Handle, KeyboardInteractiveAuthResponse, Msg};
-use russh::keys::{PublicKey, PublicKeyOrCertificate};
+use russh::keys::{PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{Channel, ChannelMsg, Disconnect, Preferred, cipher, kex, mac};
 use std::borrow::Cow;
 use std::io;
@@ -13,7 +13,7 @@ use tokio::time::timeout;
 
 /// Records the server's host key and, when one is already trusted for this
 /// device, refuses any other.
-struct Client {
+pub(crate) struct Client {
     expected: Option<String>,
     seen: Arc<Mutex<Option<String>>>,
 }
@@ -91,28 +91,66 @@ pub struct SshConn {
     pub host_key: String,
 }
 
-/// Connect, authenticate with a password (falling back to
+/// How to log in over SSH.
+pub struct Login<'a> {
+    pub username: &'a str,
+    pub password: &'a str,
+    /// An unencrypted private key (OpenSSH or PEM); tried before the password.
+    pub private_key: Option<&'a str>,
+}
+
+/// A byte stream an SSH session can run over: a TCP connection, or a
+/// channel tunnelled through a jump host.
+pub type Tunnel = russh::ChannelStream<Msg>;
+
+/// Connect, authenticate (private key, then password, then
 /// keyboard-interactive) and open an interactive shell with a PTY.
 ///
+/// `via` runs the session over a tunnel instead of a new TCP connection.
 /// `trusted_host_key` is the key recorded on a previous connection (OpenSSH
 /// format); a different key fails with [`TransportError::HostKeyChanged`].
 pub async fn connect(
     host: &str,
     port: u16,
-    username: &str,
-    password: &str,
+    via: Option<Tunnel>,
+    login: &Login<'_>,
     trusted_host_key: Option<&str>,
     connect_timeout: Duration,
 ) -> Result<SshConn, TransportError> {
+    let (handle, host_key) =
+        session(host, port, via, login, trusted_host_key, connect_timeout).await?;
+    let channel = handle.channel_open_session().await?;
+    channel
+        .request_pty(false, "vt100", 511, 24, 0, 0, &[])
+        .await?;
+    channel.request_shell(false).await?;
+    Ok(SshConn {
+        handle,
+        channel,
+        host_key,
+    })
+}
+
+/// An authenticated SSH session and the host key it presented.
+pub(crate) async fn session(
+    host: &str,
+    port: u16,
+    via: Option<Tunnel>,
+    login: &Login<'_>,
+    trusted_host_key: Option<&str>,
+    connect_timeout: Duration,
+) -> Result<(Handle<Client>, String), TransportError> {
     let seen = Arc::new(Mutex::new(None));
     let client = Client {
         expected: trusted_host_key.map(Into::into),
         seen: seen.clone(),
     };
-    let res = timeout(
-        connect_timeout,
-        client::connect(CONFIG.clone(), (host, port), client),
-    )
+    let res = timeout(connect_timeout, async {
+        match via {
+            Some(stream) => client::connect_stream(CONFIG.clone(), stream, client).await,
+            None => client::connect(CONFIG.clone(), (host, port), client).await,
+        }
+    })
     .await
     .map_err(|_| TransportError::ConnectTimeout)?;
     let seen = seen.lock().unwrap().take();
@@ -127,45 +165,82 @@ pub async fn connect(
         }
         (Err(e), _, _) => return Err(e.into()),
     };
+    if timeout(connect_timeout, authenticate(&mut handle, login))
+        .await
+        .map_err(|_| TransportError::ConnectTimeout)??
+    {
+        Ok((handle, host_key))
+    } else {
+        Err(TransportError::AuthRejected(login.username.into()))
+    }
+}
 
-    let mut ok = handle
+async fn authenticate(
+    handle: &mut Handle<Client>,
+    login: &Login<'_>,
+) -> Result<bool, TransportError> {
+    let Login {
+        username,
+        password,
+        private_key,
+    } = *login;
+    if let Some(pem) = private_key {
+        let key = Arc::new(parse_private_key(pem)?);
+        // RSA keys sign with the best hash the server accepts.
+        let hash = match key.algorithm() {
+            russh::keys::Algorithm::Rsa { .. } => handle.best_supported_rsa_hash().await?.flatten(),
+            _ => None,
+        };
+        let res = handle
+            .authenticate_publickey(username, PrivateKeyWithHashAlg::new(key, hash))
+            .await?;
+        if res.success() {
+            return Ok(true);
+        }
+        if password.is_empty() {
+            return Ok(false);
+        }
+    }
+    if handle
         .authenticate_password(username, password)
         .await?
-        .success();
-    if !ok {
-        let mut resp = handle
-            .authenticate_keyboard_interactive_start(username, None)
-            .await?;
-        for _ in 0..3 {
-            match resp {
-                KeyboardInteractiveAuthResponse::Success => {
-                    ok = true;
-                    break;
-                }
-                KeyboardInteractiveAuthResponse::Failure { .. } => break,
-                KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
-                    let answers = prompts.iter().map(|_| password.to_string()).collect();
-                    resp = handle
-                        .authenticate_keyboard_interactive_respond(answers)
-                        .await?;
-                }
+        .success()
+    {
+        return Ok(true);
+    }
+    let mut resp = handle
+        .authenticate_keyboard_interactive_start(username, None)
+        .await?;
+    for _ in 0..3 {
+        match resp {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => break,
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
+                let answers = prompts.iter().map(|_| password.to_string()).collect();
+                resp = handle
+                    .authenticate_keyboard_interactive_respond(answers)
+                    .await?;
             }
         }
     }
-    if !ok {
-        return Err(TransportError::AuthRejected(username.into()));
-    }
+    Ok(false)
+}
 
-    let channel = handle.channel_open_session().await?;
-    channel
-        .request_pty(false, "vt100", 511, 24, 0, 0, &[])
-        .await?;
-    channel.request_shell(false).await?;
-    Ok(SshConn {
-        handle,
-        channel,
-        host_key,
+/// Parse an unencrypted private key (OpenSSH, PKCS#8 or PKCS#1 PEM).
+pub fn parse_private_key(pem: &str) -> Result<russh::keys::PrivateKey, TransportError> {
+    russh::keys::decode_secret_key(pem.trim(), None).map_err(|e| {
+        TransportError::Key(format!(
+            "cannot read the private key ({e}); it must be unencrypted, in OpenSSH or PEM format"
+        ))
     })
+}
+
+/// The public half of a private key, in OpenSSH `authorized_keys` format.
+pub fn public_key_of(pem: &str) -> Result<String, TransportError> {
+    parse_private_key(pem)?
+        .public_key()
+        .to_openssh()
+        .map_err(|e| TransportError::Key(e.to_string()))
 }
 
 impl SshConn {

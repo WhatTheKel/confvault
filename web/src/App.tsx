@@ -15,6 +15,7 @@ import { DriverEditor } from "./pages/DriverEditor";
 import { Drivers } from "./pages/Drivers";
 import { Login } from "./pages/Login";
 import { Groups } from "./pages/Groups";
+import { JumpHosts } from "./pages/JumpHosts";
 import { GitExport } from "./pages/GitExport";
 import { Notifications } from "./pages/Notifications";
 import { Retention } from "./pages/Retention";
@@ -80,6 +81,7 @@ export function App() {
           <Route path="groups" element={<Groups />} />
           <Route path="sources" element={<Sources />} />
           <Route path="credentials" element={<Credentials />} />
+          <Route path="jump-hosts" element={<JumpHosts />} />
           <Route path="admin/users" element={<Users />} />
           <Route path="admin/roles" element={<Roles />} />
           <Route path="admin/api-keys" element={<ApiKeys />} />

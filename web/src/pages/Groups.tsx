@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { api, call, type Schemas } from "../api/client";
 import { Forbidden } from "../components/Layout";
-import { Badge, Button, Dialog, EmptyState, ErrorNote, Field, Input, PageHeader, Panel, Skeleton, Switch, Table, Td, Th, cx } from "../components/ui";
+import { Badge, Button, Dialog, EmptyState, ErrorNote, Field, Input, Mono, PageHeader, Panel, Select, Skeleton, Switch, Table, Td, Th, cx } from "../components/ui";
 import { useCan } from "../lib/auth";
 import { num } from "../lib/format";
 
@@ -27,11 +27,11 @@ export function Groups() {
     <>
       <PageHeader
         title="Device groups"
-        description="Groups come from the devices' group field. A concurrency limit caps how many devices of one group are backed up at the same time across all workers, to spare slow WAN links and small TACACS+ or RADIUS servers. Other groups keep running at full speed."
+        description="Groups come from the devices' group field. A concurrency limit caps how many devices of one group are backed up at the same time across all workers, to spare slow WAN links and small TACACS+ or RADIUS servers. A jump host sends the group's backups through an SSH bastion."
         actions={
           write && (
             <Button icon={<Plus size={14} />} onClick={() => setEditing("new")}>
-              Limit another group
+              Set up another group
             </Button>
           )
         }
@@ -53,6 +53,7 @@ export function Groups() {
                 <Th className="text-right">Waiting</Th>
                 <Th>Running now</Th>
                 <Th>Concurrency limit</Th>
+                <Th>Jump host</Th>
                 <Th className="w-0" />
               </tr>
             </thead>
@@ -88,9 +89,18 @@ export function Groups() {
                     )}
                   </Td>
                   <Td>
+                    {!g ? (
+                      <Skeleton className="h-4 w-20" />
+                    ) : g.jump_host ? (
+                      <Mono className="text-muted">{g.jump_host}</Mono>
+                    ) : (
+                      <span className="text-muted">Direct</span>
+                    )}
+                  </Td>
+                  <Td>
                     {g && write && (
                       <Button size="sm" onClick={() => setEditing(g)}>
-                        {g.max_concurrent != null ? "Change" : "Set limit"}
+                        Change
                       </Button>
                     )}
                   </Td>
@@ -100,7 +110,7 @@ export function Groups() {
           </Table>
         )}
       </Panel>
-      <LimitForm group={editing} onClose={() => setEditing(null)} />
+      <GroupForm group={editing} onClose={() => setEditing(null)} />
     </>
   );
 }
@@ -123,22 +133,29 @@ function Running({ g }: { g: Group }) {
   );
 }
 
-function LimitForm({ group, onClose }: { group: Group | "new" | null; onClose: () => void }) {
+function GroupForm({ group, onClose }: { group: Group | "new" | null; onClose: () => void }) {
   const qc = useQueryClient();
+  const can = useCan();
+  const jumps = useQuery({
+    queryKey: ["jump-hosts"],
+    queryFn: () => call(api.GET("/jump-hosts")),
+    enabled: !!group && can("credentials:read"),
+  });
   const [name, setName] = useState("");
   const [limited, setLimited] = useState(true);
   const [max, setMax] = useState("");
+  const [jump, setJump] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     if (!group) return;
     setName(group === "new" ? "" : group.name);
-    setLimited(true);
+    setLimited(group !== "new" && group.max_concurrent != null);
     setMax(group !== "new" && group.max_concurrent != null ? String(group.max_concurrent) : "10");
+    setJump(group !== "new" ? (group.jump_host ?? "") : "");
     setError(null);
   }, [group]);
   const isNew = group === "new";
-  const hadLimit = !!group && group !== "new" && group.max_concurrent != null;
   const n = Number(max);
   const valid = name.trim() !== "" && (!limited || (/^\d+$/.test(max.trim()) && n >= 1 && n <= 100000));
 
@@ -149,10 +166,10 @@ function LimitForm({ group, onClose }: { group: Group | "new" | null; onClose: (
       await call(
         api.PUT("/groups/{name}", {
           params: { path: { name: name.trim() } },
-          body: { max_concurrent: limited ? n : null },
+          body: { max_concurrent: limited ? n : null, jump_host: jump || null },
         }),
       );
-      toast.success(limited ? `${name.trim()}: at most ${num(n)} at a time` : `${name.trim()}: limit removed`);
+      toast.success(`${name.trim()} saved`);
       qc.invalidateQueries({ queryKey: ["groups"] });
       onClose();
     } catch (e) {
@@ -166,7 +183,7 @@ function LimitForm({ group, onClose }: { group: Group | "new" | null; onClose: (
     <Dialog
       open={!!group}
       onOpenChange={(o) => !o && onClose()}
-      title={isNew ? "Limit a device group" : hadLimit ? `Concurrency for ${name}` : `Limit ${name}`}
+      title={isNew ? "Set up a device group" : `Settings for ${name}`}
       description="Applies to the next devices workers pick up. Backups already running finish normally."
       footer={
         <>
@@ -189,12 +206,28 @@ function LimitForm({ group, onClose }: { group: Group | "new" | null; onClose: (
             {(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="branch-emea" />}
           </Field>
         )}
-        {hadLimit && <Switch checked={limited} onChange={setLimited} label="Limit concurrent backups" />}
+        <Switch checked={limited} onChange={setLimited} label="Limit concurrent backups" />
         {limited && (
           <Field label="At most this many at a time" help="Across all workers. Devices over the limit wait their turn and run as others finish.">
             {(id) => <Input id={id} inputMode="numeric" className="w-28! text-right tabular" value={max} onChange={(e) => setMax(e.target.value)} />}
           </Field>
         )}
+        <Field label="Jump host" help="Devices of this group are reached through it, unless a device names its own.">
+          {(id) =>
+            jumps.data ? (
+              <Select id={id} value={jump} onChange={(e) => setJump(e.target.value)}>
+                <option value="">None (connect directly)</option>
+                {jumps.data.map((j) => (
+                  <option key={j.name} value={j.name}>
+                    {j.name} ({j.host})
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Input id={id} className="font-mono" value={jump} onChange={(e) => setJump(e.target.value)} placeholder="None" />
+            )
+          }
+        </Field>
         {error != null && <ErrorNote error={error} />}
         <button type="submit" hidden />
       </form>

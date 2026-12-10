@@ -1,10 +1,11 @@
-import { Password, Plus } from "@phosphor-icons/react";
+import { Copy, Password, Plus } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, call, type Schemas } from "../api/client";
 import { Forbidden } from "../components/Layout";
-import { Badge, Button, Confirm, Dialog, EmptyState, ErrorNote, Field, Input, Mono, PageHeader, Panel, Skeleton, Table, Td, Th } from "../components/ui";
+import { Badge, Button, Confirm, Dialog, EmptyState, ErrorNote, Field, Input, Mono, PageHeader, Panel, Skeleton, Table, Td, Textarea, Th } from "../components/ui";
+import { copyText } from "../lib/clipboard";
 import { useCan } from "../lib/auth";
 
 type Cred = Schemas["CredentialInfo"];
@@ -22,7 +23,7 @@ export function Credentials() {
     <>
       <PageHeader
         title="Credentials"
-        description="Login sets used to reach devices. Passwords are encrypted with the master key and never shown again. Devices without a set use the one named default."
+        description="Login sets used to reach devices and jump hosts. Passwords and SSH keys are encrypted with the master key and never shown again. Devices without a set use the one named default."
         actions={
           write && (
             <Button variant="primary" icon={<Plus size={14} />} onClick={() => setEditing("new")}>
@@ -38,7 +39,7 @@ export function Credentials() {
           <EmptyState
             icon={<Password size={20} />}
             title="No credential sets"
-            action={write && <Button variant="primary" onClick={() => setEditing({ name: "default", username: "", has_enable_password: false })}>Create the default set</Button>}
+            action={write && <Button variant="primary" onClick={() => setEditing({ name: "default", username: "", has_enable_password: false, public_key: null })}>Create the default set</Button>}
           >
             Backups need a login. Create a set named default; it is used by every device that doesn't name another.
           </EmptyState>
@@ -49,6 +50,7 @@ export function Credentials() {
                 <Th>Name</Th>
                 <Th>Username</Th>
                 <Th>Enable password</Th>
+                <Th>SSH key</Th>
                 <Th className="w-0" />
               </tr>
             </thead>
@@ -67,6 +69,30 @@ export function Credentials() {
                   </Td>
                   <Td>{c ? <Mono className="text-muted">{c.username}</Mono> : <Skeleton className="h-4 w-24" />}</Td>
                   <Td className="text-muted">{c ? (c.has_enable_password ? "Set" : "None") : <Skeleton className="h-4 w-12" />}</Td>
+                  <Td className="text-muted">
+                    {!c ? (
+                      <Skeleton className="h-4 w-12" />
+                    ) : c.public_key ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={<Copy size={13} />}
+                        title={c.public_key}
+                        onClick={async () => {
+                          try {
+                            await copyText(c.public_key!);
+                            toast.success("Public key copied. Add it to authorized_keys on the devices or jump host.");
+                          } catch (e) {
+                            toast.error(String(e instanceof Error ? e.message : e));
+                          }
+                        }}
+                      >
+                        Copy public key
+                      </Button>
+                    ) : (
+                      "None"
+                    )}
+                  </Td>
                   <Td>
                     {c && write && (
                       <div className="flex justify-end gap-1.5">
@@ -97,7 +123,7 @@ export function Credentials() {
           qc.invalidateQueries({ queryKey: ["credentials"] });
         }}
       >
-        <p>Devices using it fall back to the default set.</p>
+        <p>Devices using it fall back to the default set. A set used by a jump host cannot be deleted.</p>
       </Confirm>
     </>
   );
@@ -109,6 +135,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [enable, setEnable] = useState("");
+  const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -117,6 +144,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
     setUsername(cred === "new" ? "" : cred.username);
     setPassword("");
     setEnable("");
+    setKey("");
     setError(null);
   }, [cred]);
 
@@ -125,7 +153,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
       open={!!cred}
       onOpenChange={(o) => !o && onClose()}
       title={existing ? `Change ${name}` : "Add credential set"}
-      description={existing ? "Saving replaces the stored passwords." : undefined}
+      description={existing ? "Saving replaces the stored passwords and SSH key." : undefined}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -146,7 +174,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
             await call(
               api.PUT("/credentials/{name}", {
                 params: { path: { name: name.trim() } },
-                body: { username, password, enable_password: enable || null },
+                body: { username, password, enable_password: enable || null, private_key: key.trim() || null },
               }),
             );
             toast.success("Credential set saved");
@@ -161,7 +189,23 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
       >
         <Field label="Name">{(id) => <Input id={id} className="font-mono" required disabled={existing} value={name} onChange={(e) => setName(e.target.value)} placeholder="default" />}</Field>
         <Field label="Username">{(id) => <Input id={id} required autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />}</Field>
-        <Field label="Password">{(id) => <Input id={id} type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
+        <Field label="Password" help={key.trim() ? "Optional with an SSH key: tried if the key is refused." : undefined}>
+          {(id) => <Input id={id} type="password" required={!key.trim()} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
+        </Field>
+        <Field label="SSH private key" help="Optional. An unencrypted key in OpenSSH or PEM format, tried before the password. Its public half is shown in the list.">
+          {(id) => (
+            <Textarea
+              id={id}
+              rows={4}
+              spellCheck={false}
+              autoComplete="off"
+              className="font-mono text-[12px]"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+            />
+          )}
+        </Field>
         <Field label="Enable password" help="Optional, for devices that need privileged mode (Cisco enable).">
           {(id) => <Input id={id} type="password" autoComplete="new-password" value={enable} onChange={(e) => setEnable(e.target.value)} />}
         </Field>

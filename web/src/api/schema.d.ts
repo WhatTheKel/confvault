@@ -261,7 +261,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Create or replace a credential set. Secrets are write-only.
+         * Create or replace a credential set. Secrets are write-only; the public
+         *     half of a private key is returned by the list so it can be installed.
          * @description Permission: `credentials:write`.
          */
         put: operations["set_credential"];
@@ -312,7 +313,8 @@ export interface paths {
         put?: never;
         /**
          * Add or update devices from CSV (`text/csv` body). Columns:
-         *     `hostname,host,driver` and optional `transport,port,group,credential`.
+         *     `hostname,host,driver` and optional `transport,port,group,credential,jump_host`.
+         *     An empty `jump_host` keeps the device's current one.
          *     All rows are validated before any is saved.
          * @description Permission: `devices:write` in each imported device's group.
          */
@@ -576,12 +578,78 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set or remove a group's concurrency limit. The group need not have
-         *     devices yet.
+         * Change a group's settings: its concurrency limit and default jump host.
+         *     The group need not have devices yet.
          * @description Permission: `settings:write`.
          */
         put: operations["set_group"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jump-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every jump host, with how many devices and which groups use it.
+         * @description Permission: `credentials:read`.
+         */
+        get: operations["list_jump_hosts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jump-hosts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Create or change a jump host. Changing its address or port forgets the
+         *     pinned host key.
+         * @description Permission: `credentials:write`.
+         */
+        put: operations["set_jump_host"];
+        post?: never;
+        /**
+         * Delete a jump host. Refused while devices or groups use it.
+         * @description Permission: `credentials:write`.
+         */
+        delete: operations["delete_jump_host"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jump-hosts/{name}/reset-host-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Forget the jump host's pinned SSH host key; the next connection pins
+         *     the key it presents. Do this only when you know why it changed.
+         * @description Permission: `credentials:write`.
+         */
+        post: operations["reset_jump_host_key"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1300,11 +1368,19 @@ export interface components {
         CredentialInfo: {
             has_enable_password: boolean;
             name: string;
+            /** @description Public half of the set's SSH key, for `authorized_keys`; `null` = no key. */
+            public_key?: string | null;
             username: string;
         };
         CredentialInput: {
             enable_password?: string | null;
-            password: string;
+            /** @description May be empty when `private_key` is given. */
+            password?: string;
+            /**
+             * @description Unencrypted SSH private key (OpenSSH or PEM), tried before the
+             *     password. Leave it out for none.
+             */
+            private_key?: string | null;
             username: string;
         };
         Delivery: {
@@ -1333,6 +1409,8 @@ export interface components {
             id: number;
             /** Format: int32 */
             interval_secs?: number | null;
+            /** @description The device's own jump host; `null` = its group's, if any. */
+            jump_host?: string | null;
             /** Format: date-time */
             last_attempt_at?: string | null;
             /** Format: int32 */
@@ -1368,6 +1446,8 @@ export interface components {
              * @description Active (not retired) devices.
              */
             devices: number;
+            /** @description Jump host the group's devices go through, unless a device names its own. */
+            jump_host?: string | null;
             /**
              * Format: int32
              * @description Most devices of this group backed up at the same time; `null` = no
@@ -1400,6 +1480,12 @@ export interface components {
             group?: string | null;
             /** @description IP address or DNS name to connect to. */
             host: string;
+            /**
+             * @description Jump host to reach the device through. Leave it out to keep the
+             *     current one; `""` to use the group's (or none). Can be set on
+             *     devices from an inventory source too.
+             */
+            jump_host?: string | null;
             /** Format: int32 */
             port?: number | null;
             /** @description `ssh` (default) or `telnet`. */
@@ -1534,9 +1620,14 @@ export interface components {
         };
         GroupBody: {
             /**
+             * @description Jump host the group's devices go through, unless a device names its
+             *     own; `null` removes it, leaving it out keeps it.
+             */
+            jump_host?: string | null;
+            /**
              * Format: int32
              * @description Most devices of the group backed up at the same time, across all
-             *     workers; `null` removes the limit.
+             *     workers; `null` removes the limit, leaving it out keeps it.
              */
             max_concurrent?: number | null;
         };
@@ -1549,6 +1640,40 @@ export interface components {
         };
         ImportResult: {
             imported: number;
+        };
+        JumpHost: {
+            /** @description Credential set used to log in to the jump host. */
+            credential: string;
+            /**
+             * Format: int64
+             * @description Devices that name this jump host themselves.
+             */
+            devices: number;
+            /** @description Device groups that use it by default. */
+            groups: string[];
+            /** @description Address to connect to. */
+            host: string;
+            /** @description Pinned SSH host key; `null` until the first connection. */
+            host_key?: string | null;
+            name: string;
+            /**
+             * Format: int32
+             * @description SSH port; `null` = 22.
+             */
+            port?: number | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        JumpHostInput: {
+            /** @description Credential set to log in with (password and/or SSH key). */
+            credential: string;
+            /** @description Address to connect to. */
+            host: string;
+            /**
+             * Format: int32
+             * @description SSH port (default 22).
+             */
+            port?: number | null;
         };
         LoginRequest: {
             password: string;
@@ -2947,6 +3072,128 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_jump_hosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JumpHost"][];
+                };
+            };
+        };
+    };
+    set_jump_host: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JumpHostInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JumpHost"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_jump_host: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    reset_jump_host_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

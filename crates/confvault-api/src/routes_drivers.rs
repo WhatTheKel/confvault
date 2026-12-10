@@ -298,12 +298,16 @@ async fn test_driver(
         password: job.password.clone(),
         enable_password: job.enable_password.clone(),
     };
+    let pool = confvault_transport::jump::JumpPool::new();
+    let jump = job.jump.as_ref().map(crate::jump_spec);
     let target = Target {
         host: &d.host,
         port: d.port.and_then(|p| u16::try_from(p).ok()),
         transport: &d.transport,
         // Only a pinned key is trusted; a test never pins a new one.
         trusted_host_key: d.host_key.as_deref(),
+        private_key: job.private_key.as_deref(),
+        via: jump.as_ref().map(|j| (&pool, j)),
     };
     let mask = s.store.secret_policy().await?.mask;
     let started = Instant::now();

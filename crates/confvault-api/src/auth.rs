@@ -91,6 +91,11 @@ pub const PERMISSIONS: &[PermissionInfo] = &[
         group_scoped: false,
     },
     PermissionInfo {
+        name: "metrics:read",
+        description: "Scrape fleet-wide Prometheus metrics at /metrics",
+        group_scoped: false,
+    },
+    PermissionInfo {
         name: "audit:read",
         description: "Read the audit log",
         group_scoped: false,

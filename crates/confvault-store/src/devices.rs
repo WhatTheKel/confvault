@@ -34,12 +34,15 @@ pub struct Device {
     /// Lines of the latest backup that still look like secrets.
     #[schema(value_type = Option<Vec<crate::SecretWarning>>)]
     pub secret_warnings: Option<sqlx::types::Json<Vec<crate::SecretWarning>>>,
+    /// The device's own jump host; `null` = its group's, if any.
+    pub jump_host: Option<String>,
 }
 
 const DEVICE_COLUMNS: &str = "d.id, d.hostname, d.host, d.port, d.transport, d.driver, d.device_group,
     c.name AS credential, d.enabled, d.source, d.interval_secs, d.next_run_at, d.last_attempt_at,
     d.last_success_at, d.last_status, d.last_error, d.last_duration_ms, d.consecutive_failures, d.host_key,
-    d.source_id, d.source_ref, d.retired_at, d.secret_warnings";
+    d.source_id, d.source_ref, d.retired_at, d.secret_warnings,
+    (SELECT name FROM jump_hosts WHERE id = d.jump_host_id) AS jump_host";
 
 /// Filters for [`Store::list_devices_page`].
 #[derive(Debug, Clone, Default)]
@@ -74,6 +77,8 @@ pub struct CredentialInfo {
     pub name: String,
     pub username: String,
     pub has_enable_password: bool,
+    /// Public half of the set's SSH key, for `authorized_keys`; `null` = no key.
+    pub public_key: Option<String>,
 }
 
 /// A claimed backup job with decrypted credentials.
@@ -82,6 +87,22 @@ pub struct Job {
     pub username: String,
     pub password: String,
     pub enable_password: Option<String>,
+    pub private_key: Option<String>,
+    /// The jump host to go through (the device's own, else its group's).
+    pub jump: Option<JumpLogin>,
+}
+
+/// A jump host with its decrypted credentials.
+#[derive(Clone)]
+pub struct JumpLogin {
+    pub id: i64,
+    pub name: String,
+    pub host: String,
+    pub port: Option<i32>,
+    pub username: String,
+    pub password: String,
+    pub private_key: Option<String>,
+    pub host_key: Option<String>,
 }
 
 impl std::fmt::Debug for Job {
@@ -99,6 +120,59 @@ struct JobRow {
     username: Option<String>,
     password_enc: Option<Vec<u8>>,
     enable_password_enc: Option<Vec<u8>>,
+    private_key_enc: Option<Vec<u8>>,
+    jump_id: Option<i64>,
+    jump_name: Option<String>,
+    jump_address: Option<String>,
+    jump_port: Option<i32>,
+    jump_host_key: Option<String>,
+    jump_username: Option<String>,
+    jump_password_enc: Option<Vec<u8>>,
+    jump_private_key_enc: Option<Vec<u8>>,
+}
+
+/// Columns and joins that complete a [`JobRow`] from a devices row `d`.
+const JOB_COLUMNS: &str = "c.username, c.password_enc, c.enable_password_enc, c.private_key_enc,
+    j.id AS jump_id, j.name AS jump_name, j.host AS jump_address, j.port AS jump_port,
+    j.host_key AS jump_host_key, jc.username AS jump_username,
+    jc.password_enc AS jump_password_enc, jc.private_key_enc AS jump_private_key_enc";
+const JOB_JOINS: &str = "LEFT JOIN credentials c
+      ON c.id = COALESCE(d.credential_id, (SELECT id FROM credentials WHERE name = 'default'))
+    LEFT JOIN jump_hosts j ON j.id = COALESCE(d.jump_host_id,
+      (SELECT g.jump_host_id FROM device_groups g WHERE g.name = d.device_group))
+    LEFT JOIN credentials jc ON jc.id = j.credential_id";
+
+impl JobRow {
+    /// Decrypt into a job; `Err` carries the reason for the device's status.
+    fn into_job(self, c: &crate::Crypto) -> std::result::Result<Job, &'static str> {
+        const UNDECRYPTABLE: &str =
+            "cannot decrypt the device credentials: wrong CONFVAULT_MASTER_KEY?";
+        let (Some(username), Some(pw)) = (self.username, self.password_enc) else {
+            return Err("no credentials: assign a credential set or create one named 'default'");
+        };
+        let dec = |b: Option<Vec<u8>>| b.map(|b| c.decrypt(&b)).transpose();
+        let jump = match (self.jump_id, self.jump_username, self.jump_password_enc) {
+            (Some(id), Some(username), Some(pw)) => Some(JumpLogin {
+                id,
+                name: self.jump_name.unwrap_or_default(),
+                host: self.jump_address.unwrap_or_default(),
+                port: self.jump_port,
+                username,
+                password: c.decrypt(&pw).map_err(|_| UNDECRYPTABLE)?,
+                private_key: dec(self.jump_private_key_enc).map_err(|_| UNDECRYPTABLE)?,
+                host_key: self.jump_host_key,
+            }),
+            _ => None,
+        };
+        Ok(Job {
+            password: c.decrypt(&pw).map_err(|_| UNDECRYPTABLE)?,
+            enable_password: dec(self.enable_password_enc).map_err(|_| UNDECRYPTABLE)?,
+            private_key: dec(self.private_key_enc).map_err(|_| UNDECRYPTABLE)?,
+            username,
+            jump,
+            device: self.device,
+        })
+    }
 }
 
 /// Devices that should be backed up now and nobody is backing up.
@@ -110,6 +184,7 @@ const CLAIM_LOCK: i64 = 0x636f_6e66_636c_6169;
 impl Store {
     // ---------- credentials ----------
 
+    /// Create or replace a credential set without an SSH key.
     pub async fn upsert_credential(
         &self,
         name: &str,
@@ -117,18 +192,35 @@ impl Store {
         password: &str,
         enable_password: Option<&str>,
     ) -> Result<()> {
+        self.upsert_credential_with_key(name, username, password, enable_password, None)
+            .await
+    }
+
+    /// Create or replace a credential set. `key` is `(private, public)`:
+    /// the private key is encrypted, the public one kept for display.
+    pub async fn upsert_credential_with_key(
+        &self,
+        name: &str,
+        username: &str,
+        password: &str,
+        enable_password: Option<&str>,
+        key: Option<(&str, &str)>,
+    ) -> Result<()> {
         let c = self.crypto()?;
         sqlx::query(
-            "INSERT INTO credentials (name, username, password_enc, enable_password_enc)
-             VALUES ($1, $2, $3, $4)
+            "INSERT INTO credentials (name, username, password_enc, enable_password_enc, private_key_enc, public_key)
+             VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (name) DO UPDATE SET username = EXCLUDED.username,
                 password_enc = EXCLUDED.password_enc, enable_password_enc = EXCLUDED.enable_password_enc,
+                private_key_enc = EXCLUDED.private_key_enc, public_key = EXCLUDED.public_key,
                 updated_at = now()",
         )
         .bind(name)
         .bind(username)
         .bind(c.encrypt(password))
         .bind(enable_password.map(|p| c.encrypt(p)))
+        .bind(key.map(|(private, _)| c.encrypt(private)))
+        .bind(key.map(|(_, public)| public))
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -136,7 +228,7 @@ impl Store {
 
     pub async fn list_credentials(&self) -> Result<Vec<CredentialInfo>> {
         Ok(sqlx::query_as(
-            "SELECT name, username, enable_password_enc IS NOT NULL AS has_enable_password
+            "SELECT name, username, enable_password_enc IS NOT NULL AS has_enable_password, public_key
              FROM credentials ORDER BY name",
         )
         .fetch_all(&self.pool)
@@ -258,6 +350,19 @@ impl Store {
 
     /// Delete a credential set. Devices using it fall back to `default`.
     pub async fn delete_credential(&self, name: &str) -> Result<()> {
+        let jumps: Vec<String> = sqlx::query_scalar(
+            "SELECT j.name FROM jump_hosts j JOIN credentials c ON c.id = j.credential_id
+             WHERE c.name = $1 ORDER BY j.name",
+        )
+        .bind(name)
+        .fetch_all(&self.pool)
+        .await?;
+        if !jumps.is_empty() {
+            return Err(StoreError::Conflict(format!(
+                "credential set {name:?} is used by jump host {}; change that first",
+                jumps.join(", ")
+            )));
+        }
         let n = sqlx::query("DELETE FROM credentials WHERE name = $1")
             .bind(name)
             .execute(&self.pool)
@@ -342,9 +447,11 @@ impl Store {
     /// left behind by a crashed worker is reclaimed once it expires.
     pub async fn claim_due(&self, worker: &str, limit: i64, lease: Duration) -> Result<Vec<Job>> {
         let mut tx = self.pool.begin().await?;
-        let limited: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM device_groups)")
-            .fetch_one(&mut *tx)
-            .await?;
+        let limited: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM device_groups WHERE max_concurrent IS NOT NULL)",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         let due = if limited {
             // Group limits count running devices, so claims must not
             // overlap: one claim at a time, each seeing the ones before it
@@ -357,7 +464,8 @@ impl Store {
                 "SELECT id FROM devices WHERE id IN (
                     SELECT id FROM (
                         (SELECT id, next_run_at FROM devices
-                         WHERE {DUE} AND device_group NOT IN (SELECT name FROM device_groups)
+                         WHERE {DUE} AND device_group NOT IN
+                             (SELECT name FROM device_groups WHERE max_concurrent IS NOT NULL)
                          ORDER BY next_run_at LIMIT $1)
                         UNION ALL
                         SELECT x.id, x.next_run_at FROM device_groups g CROSS JOIN LATERAL (
@@ -367,7 +475,7 @@ impl Store {
                             LIMIT greatest(0, g.max_concurrent - (
                                 SELECT count(*) FROM devices r WHERE r.device_group = g.name
                                   AND r.leased_by IS NOT NULL AND r.lease_until > now()))
-                        ) x
+                        ) x WHERE g.max_concurrent IS NOT NULL
                     ) c ORDER BY next_run_at LIMIT $1)
                  FOR UPDATE SKIP LOCKED"
             )
@@ -382,10 +490,8 @@ impl Store {
                 FROM due WHERE d.id = due.id
                 RETURNING d.*
             )
-            SELECT {DEVICE_COLUMNS}, c.username, c.password_enc, c.enable_password_enc
-            FROM claimed d
-            LEFT JOIN credentials c
-              ON c.id = COALESCE(d.credential_id, (SELECT id FROM credentials WHERE name = 'default'))"
+            SELECT {DEVICE_COLUMNS}, {JOB_COLUMNS}
+            FROM claimed d {JOB_JOINS}"
         );
         let rows: Vec<JobRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(limit)
@@ -397,42 +503,22 @@ impl Store {
 
         let mut jobs = Vec::with_capacity(rows.len());
         for r in rows {
-            let (Some(username), Some(pw)) = (r.username, r.password_enc) else {
-                // No credentials: report it as a failed backup rather than
-                // silently skipping the device.
-                self.finish_failure(
-                    r.device.id,
-                    worker,
-                    "no credentials: assign a credential set or create one named 'default'",
-                    Duration::ZERO,
-                    Utc::now() + chrono::Duration::hours(1),
-                )
-                .await?;
-                continue;
-            };
-            let c = self.crypto()?;
-            let secrets = c
-                .decrypt(&pw)
-                .and_then(|p| Ok((p, r.enable_password_enc.map(|e| c.decrypt(&e)).transpose()?)));
-            let Ok((password, enable_password)) = secrets else {
-                // Wrong master key or corrupted secret: fail this device
-                // visibly instead of failing (and stalling) the whole batch.
-                self.finish_failure(
-                    r.device.id,
-                    worker,
-                    "cannot decrypt the device credentials: wrong CONFVAULT_MASTER_KEY?",
-                    Duration::ZERO,
-                    Utc::now() + chrono::Duration::hours(1),
-                )
-                .await?;
-                continue;
-            };
-            jobs.push(Job {
-                password,
-                enable_password,
-                username,
-                device: r.device,
-            });
+            let id = r.device.id;
+            match r.into_job(self.crypto()?) {
+                Ok(job) => jobs.push(job),
+                // No or undecryptable credentials: fail this device visibly
+                // instead of skipping it or stalling the whole batch.
+                Err(reason) => {
+                    self.finish_failure(
+                        id,
+                        worker,
+                        reason,
+                        Duration::ZERO,
+                        Utc::now() + chrono::Duration::hours(1),
+                    )
+                    .await?;
+                }
+            }
         }
         Ok(jobs)
     }
@@ -441,29 +527,15 @@ impl Store {
     /// test a driver against a real device; nothing is recorded).
     pub async fn device_with_credentials(&self, hostname: &str) -> Result<Job> {
         let sql = format!(
-            "SELECT {DEVICE_COLUMNS}, c.username, c.password_enc, c.enable_password_enc
-            FROM devices d
-            LEFT JOIN credentials c
-              ON c.id = COALESCE(d.credential_id, (SELECT id FROM credentials WHERE name = 'default'))
-            WHERE d.hostname = $1"
+            "SELECT {DEVICE_COLUMNS}, {JOB_COLUMNS} FROM devices d {JOB_JOINS} WHERE d.hostname = $1"
         );
         let r: JobRow = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(hostname)
             .fetch_optional(&self.pool)
             .await?
             .ok_or_else(|| StoreError::NotFound(format!("device {hostname:?}")))?;
-        let (Some(username), Some(pw)) = (r.username, r.password_enc) else {
-            return Err(StoreError::Conflict(
-                "the device has no credentials: assign a credential set or create one named 'default'".into(),
-            ));
-        };
-        let c = self.crypto()?;
-        Ok(Job {
-            password: c.decrypt(&pw)?,
-            enable_password: r.enable_password_enc.map(|e| c.decrypt(&e)).transpose()?,
-            username,
-            device: r.device,
-        })
+        r.into_job(self.crypto()?)
+            .map_err(|e| StoreError::Conflict(e.into()))
     }
 
     /// Record a failed attempt and release the lease. Returns false if the

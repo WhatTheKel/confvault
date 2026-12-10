@@ -32,12 +32,19 @@ async fn list_groups(State(s): State<AppState>, p: Principal) -> ApiResult<Json<
 #[serde(deny_unknown_fields)]
 struct GroupBody {
     /// Most devices of the group backed up at the same time, across all
-    /// workers; `null` removes the limit.
-    max_concurrent: Option<i32>,
+    /// workers; `null` removes the limit, leaving it out keeps it.
+    #[serde(default, deserialize_with = "crate::present")]
+    #[schema(value_type = Option<i32>)]
+    max_concurrent: Option<Option<i32>>,
+    /// Jump host the group's devices go through, unless a device names its
+    /// own; `null` removes it, leaving it out keeps it.
+    #[serde(default, deserialize_with = "crate::present")]
+    #[schema(value_type = Option<String>)]
+    jump_host: Option<Option<String>>,
 }
 
-/// Set or remove a group's concurrency limit. The group need not have
-/// devices yet.
+/// Change a group's settings: its concurrency limit and default jump host.
+/// The group need not have devices yet.
 ///
 /// Permission: `settings:write`.
 #[utoipa::path(put, path = "/groups/{name}", tag = "devices", request_body = GroupBody,
@@ -52,23 +59,38 @@ async fn set_group(
     if name.trim().is_empty() || name.len() > 200 {
         return Err(ApiError::bad_request("invalid group name"));
     }
-    if let Some(n) = b.max_concurrent
+    if let Some(Some(n)) = b.max_concurrent
         && !(1..=100_000).contains(&n)
     {
         return Err(ApiError::bad_request(
             "max_concurrent must be between 1 and 100000",
         ));
     }
-    s.store
-        .set_group_limit(&name, b.max_concurrent, Some(&p.username))
-        .await?;
-    s.store
-        .audit(&p.audit(
-            "group.limit",
-            Some(name.clone()),
-            Some(serde_json::json!({ "max_concurrent": b.max_concurrent })),
-        ))
-        .await?;
+    if let Some(max) = b.max_concurrent {
+        s.store
+            .set_group_limit(&name, max, Some(&p.username))
+            .await?;
+        s.store
+            .audit(&p.audit(
+                "group.limit",
+                Some(name.clone()),
+                Some(serde_json::json!({ "max_concurrent": max })),
+            ))
+            .await?;
+    }
+    if let Some(jump) = b.jump_host {
+        let jump = jump.filter(|j| !j.is_empty());
+        s.store
+            .set_group_jump_host(&name, jump.as_deref(), Some(&p.username))
+            .await?;
+        s.store
+            .audit(&p.audit(
+                "group.jump_host",
+                Some(name.clone()),
+                Some(serde_json::json!({ "jump_host": jump })),
+            ))
+            .await?;
+    }
     let groups = s
         .store
         .device_groups(Some(std::slice::from_ref(&name)))
@@ -79,6 +101,7 @@ async fn set_group(
         running: 0,
         waiting: 0,
         max_concurrent: None,
+        jump_host: None,
         updated_at: None,
         updated_by: None,
     })))

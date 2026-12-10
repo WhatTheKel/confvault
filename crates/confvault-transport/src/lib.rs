@@ -1,6 +1,7 @@
 //! Transports that give Confvault an interactive CLI byte stream.
 
 pub mod fetch;
+pub mod jump;
 pub mod ssh;
 pub mod telnet;
 
@@ -13,6 +14,10 @@ pub enum TransportError {
          trusted {expected:?}, got {got:?}. If expected, reset it with `confvault device reset-hostkey`"
     )]
     HostKeyChanged { expected: String, got: String },
+    #[error("{0}")]
+    Key(String),
+    #[error("{0}")]
+    Jump(String),
     #[error("authentication rejected for user {0:?}")]
     AuthRejected(String),
     #[error("ssh: {0}")]

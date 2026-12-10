@@ -6,7 +6,7 @@ use crate::TransportError;
 use confvault_core::Conn;
 use std::io;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 
@@ -29,8 +29,12 @@ enum State {
     SubIac,
 }
 
+/// A byte stream Telnet can run over: TCP, or a tunnel through a jump host.
+pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
 pub struct TelnetConn {
-    stream: TcpStream,
+    stream: Box<dyn Stream>,
     state: State,
 }
 
@@ -43,10 +47,15 @@ pub async fn connect(
         .await
         .map_err(|_| TransportError::ConnectTimeout)??;
     stream.set_nodelay(true)?;
-    Ok(TelnetConn {
+    Ok(over(Box::new(stream)))
+}
+
+/// Telnet over an already open stream.
+pub fn over(stream: Box<dyn Stream>) -> TelnetConn {
+    TelnetConn {
         stream,
         state: State::Data,
-    })
+    }
 }
 
 /// Split raw bytes into data and the negotiation replies they require.

@@ -1,5 +1,6 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
+  ArrowsLeftRight,
   ClipboardText,
   ClockCounterClockwise,
   CaretUpDown,
@@ -43,6 +44,7 @@ const INVENTORY: Item[] = [
   { to: "/groups", label: "Device groups", icon: SquaresFour, perm: "devices:read" },
   { to: "/sources", label: "Inventory sources", icon: Database, perm: "sources:read" },
   { to: "/credentials", label: "Credentials", icon: Password, perm: "credentials:read" },
+  { to: "/jump-hosts", label: "Jump hosts", icon: ArrowsLeftRight, perm: "credentials:read" },
 ];
 const ADMIN: Item[] = [
   { to: "/admin/users", label: "Users", icon: UsersThree, perm: "users:manage" },

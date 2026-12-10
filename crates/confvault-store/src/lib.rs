@@ -8,6 +8,8 @@ mod devices;
 mod drivers;
 mod gitexport;
 mod groups;
+mod jump_hosts;
+mod metrics;
 mod notify;
 mod overview;
 mod retention;
@@ -18,12 +20,14 @@ mod versions;
 pub use audit::{AuditEntry, AuditQuery, AuditRecord};
 pub use auth::{ApiKeyInfo, Credential, LoginUser, Role, SsoGroupMapping, User, UserPatch};
 pub use crypto::{Crypto, CryptoError};
-pub use devices::{CredentialInfo, Device, DeviceFilter, Job, NewDevice};
+pub use devices::{CredentialInfo, Device, DeviceFilter, Job, JumpLogin, NewDevice};
 pub use drivers::StoredDriver;
 pub use gitexport::{
     ExportVersion, GitExportConfig, GitExportStatus, GitSecrets, RemoteKind, remote_kind,
 };
 pub use groups::DeviceGroup;
+pub use jump_hosts::JumpHost;
+pub use metrics::GroupMetrics;
 pub use notify::{
     Channel, ChannelInput, ChannelKind, ChannelSecret, Delivery, EVENT_KINDS, EmailSettings,
     NotificationEvent, SmtpSecurity,
@@ -85,7 +89,28 @@ impl Store {
             .max_connections(max_connections)
             .connect(url)
             .await?;
-        sqlx::migrate!().run(&pool).await?;
+        let migrator = sqlx::migrate!();
+        let applied = |pool: PgPool| async move {
+            // Missing on a brand-new database.
+            sqlx::query_scalar::<_, i64>("SELECT version FROM _sqlx_migrations WHERE success")
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_default()
+        };
+        let before = applied(pool.clone()).await;
+        migrator.run(&pool).await?;
+        let new: Vec<String> = migrator
+            .iter()
+            .filter(|m| !before.contains(&m.version))
+            .map(|m| format!("{:04} {}", m.version, m.description))
+            .collect();
+        if !new.is_empty() {
+            tracing::info!(
+                "database schema updated ({} migration(s)): {}",
+                new.len(),
+                new.join(", ")
+            );
+        }
         Ok(Store { pool, crypto: None })
     }
 

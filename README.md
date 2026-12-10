@@ -13,13 +13,14 @@ when. Passwords are hidden before anything is stored.
 
 ## Features
 
-- **Scheduled backups** over SSH or Telnet, for 18 device types out of the box.
+- **Scheduled backups** over SSH or Telnet, for 18 device types out of the box, directly or through SSH jump hosts.
 - **Full history with diffs.** Every change is kept, and you can compare any two versions.
 - **Passwords hidden by default,** with warnings when something looks like it slipped through.
 - **Alerts** for failed backups and config changes, by email, Slack, Teams or webhook.
 - **Git export:** every change can also be pushed as a commit to a Git repository.
 - **Imports devices** from NetBox, LibreNMS, CSV, YAML or MySQL.
 - **Users and roles,** with single sign-on (OIDC) and an audit log.
+- **Prometheus metrics** for backup health, failures and worker load.
 - **Light and dark theme,** a REST API, and a Helm chart for Kubernetes.
 - **One small Rust binary** plus PostgreSQL. Run it with Docker Compose.
 
@@ -123,7 +124,7 @@ Everything else is in the [reference](docs/reference.md):
 
 - [Commands](docs/reference.md#commands) and the [REST API](docs/reference.md#rest-api). The web GUI also has an **API reference** page listing every endpoint, with the permission it needs and a copy-as-curl button.
 - [Inventory sources](docs/reference.md#inventory-sources): NetBox, LibreNMS, CSV, YAML, MySQL
-- [HTTPS](docs/reference.md#built-in-https), [Git export](docs/reference.md#git-export) and [notifications](docs/reference.md#notifications)
+- [HTTPS](docs/reference.md#built-in-https), [Git export](docs/reference.md#git-export), [notifications](docs/reference.md#notifications) and [Prometheus metrics](docs/reference.md#monitoring-prometheus)
 - [Moving or backing up an installation](docs/reference.md#portable-folder)
 - [Kubernetes (Helm)](docs/reference.md#kubernetes-helm)
 - [Known limitations](docs/reference.md#known-limitations)

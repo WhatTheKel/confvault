@@ -14,11 +14,14 @@ development. For a short introduction, see the [README](../README.md).
 - [Web GUI](#web-gui)
 - [REST API](#rest-api)
 - [Inventory sources](#inventory-sources)
+- [Jump hosts](#jump-hosts)
 - [Built-in HTTPS](#built-in-https)
 - [Git export](#git-export)
 - [Notifications](#notifications)
+- [Monitoring (Prometheus)](#monitoring-prometheus)
 - [Post-quantum cryptography](#post-quantum-cryptography)
 - [Kubernetes (Helm)](#kubernetes-helm)
+- [Upgrading](#upgrading)
 - [One-off mode in Docker (no database)](#one-off-mode-in-docker-no-database)
 - [Writing a driver](#writing-a-driver)
 - [Known limitations](#known-limitations)
@@ -33,7 +36,7 @@ development. For a short introduction, see the [README](../README.md).
 | `crates/confvault-core/drivers/` | Built-in drivers (YAML, compiled into the binary) |
 | `crates/confvault-transport` | SSH (`russh`, incl. legacy algorithms, host-key pinning) and Telnet |
 | `crates/confvault-store` | PostgreSQL: inventory, encrypted credentials, job queue, versions, diffs |
-| `crates/confvault-store/migrations/` | Database schema (applied automatically on start) |
+| `crates/confvault-store/migrations/` | Database schema (applied automatically on start; see [Upgrading](#upgrading)) |
 | `crates/confvault-inventory` | Inventory sources: NetBox, LibreNMS, CSV/YAML files, MySQL |
 | `crates/confvault-api` | REST API: auth (sessions, OIDC, API keys), roles, endpoints, OpenAPI |
 | `deploy/helm/confvault` | Helm chart for Kubernetes |
@@ -93,12 +96,12 @@ For backups while running, use `docker compose exec postgres pg_dump -U confvaul
 | `worker` | Run forever: back up devices as they fall due (`--interval`, `--concurrency`) |
 | `user create NAME --role R` / `user set-password NAME` / `user list` | Local users (password from `CONFVAULT_USER_PASSWORD` or stdin) |
 | `credential set NAME --username U` / `credential list` | Credential sets; a set named `default` is used by devices without one |
-| `device import FILE.csv` | Add/update devices. Columns: `hostname,host,driver` + optional `transport,port,group,credential` |
+| `device import FILE.csv` | Add/update devices. Columns: `hostname,host,driver` + optional `transport,port,group,credential,jump_host` |
 | `device list` / `trigger` / `enable` / `disable` / `reset-hostkey` | Inventory and scheduling |
 | `history HOST` / `show HOST [--version N]` / `diff HOST [--from N --to M]` | Config history |
 | `source list` / `source sync NAME [--dry-run]` | Inventory sources (created through the API) |
 | `openapi` | Print the REST API's OpenAPI document |
-| `worker --health-listen ADDR` | Also serve `GET /healthz` for liveness probes (`CONFVAULT_HEALTH_LISTEN`) |
+| `worker --health-listen ADDR` | Also serve `GET /healthz` for liveness probes and `GET /metrics` for Prometheus (`CONFVAULT_HEALTH_LISTEN`) |
 | `group list` / `group limit NAME N\|none` | Device groups; cap how many of a group are backed up at once |
 | `prune [--dry-run]` | Apply the retention policy now (workers also do this hourly) |
 | `secrets status` / `hide` / `keep` | Whether backups hide passwords and keys (see [Passwords in backups](#passwords-in-backups)) |
@@ -121,11 +124,14 @@ Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
   same device twice; if a worker dies, its devices are picked up when the lease
   expires. Failed devices are retried after 1, 2, 4 ... minutes, capped at the
   interval.
-- **SSH host keys** are trusted on first use and pinned. A different key fails
+- **SSH host keys** (of devices and of [jump hosts](#jump-hosts)) are trusted on first use and pinned. A different key fails
   the backup until an operator runs `device reset-hostkey`.
 - **Passwords in backups** are hidden by default; see [below](#passwords-in-backups).
 - **Credentials** are encrypted with XChaCha20-Poly1305 using the master key
-  before reaching the database.
+  before reaching the database. A credential set can hold a password, an SSH
+  private key, or both; the key is tried first. Keys must be unencrypted
+  (OpenSSH or PEM format); the Credentials page shows the public half to put
+  in `authorized_keys`.
 - **Group concurrency limits** (Device groups page, `PUT /groups/{name}`):
   cap how many devices of one group are backed up at the same time, across
   all workers. For example, use it for a branch behind a slow link, or a site
@@ -190,7 +196,7 @@ there is nothing else to deploy. It covers:
 - **Overview:** backup health, the latest configuration changes, devices failing now, and health per group.
 - **Devices:**
   - Search and filters, scaling to tens of thousands of devices.
-  - Add, edit and CSV import.
+  - Add, edit and CSV import, including the jump host to reach a device through.
   - Back up now, pause or resume, and forget a host key.
 - **Device history:** every stored version, a configuration viewer with search, copy and download, and a diff between any two versions.
 - **Inventory sources:**
@@ -222,16 +228,17 @@ fields, the permission it needs, and a copy-as-curl button. Each endpoint's desc
 | Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`, `GET /auth/sso`, `GET /auth/oidc/login` |
 | Devices | `GET/POST /devices`, `GET/PUT/DELETE /devices/{hostname}`, `POST /devices/{hostname}/backup`, `POST /devices/{hostname}/reset-host-key`, `POST /devices/import` (CSV) |
 | Configs | `GET /devices/{hostname}/versions`, `GET /devices/{hostname}/versions/{n or latest}`, `GET /devices/{hostname}/diff?from=&to=` |
-| Credentials | `GET /credentials`, `PUT/DELETE /credentials/{name}` (secrets are write-only) |
+| Credentials | `GET /credentials`, `PUT/DELETE /credentials/{name}` (secrets are write-only; `private_key` adds an SSH key) |
+| Jump hosts | `GET /jump-hosts`, `PUT/DELETE /jump-hosts/{name}`, `POST /jump-hosts/{name}/reset-host-key` |
 | Admin | `/users`, `/roles`, `/permissions`, `/sso/group-mappings`, `/api-keys` |
 | Dashboard | `GET /overview` (counts, groups, recent changes, failures; scoped to the caller's groups) |
 | Sources | `GET/POST /sources`, `GET/PUT/DELETE /sources/{id}`, `POST /sources/{id}/sync`, `POST /sources/{id}/preview`, `POST /sources/{id}/webhook` |
 | Drivers | `GET /drivers`, `GET/PUT/DELETE /drivers/{name}`, `POST /drivers/validate`, `POST /drivers/test` |
-| Groups | `GET /groups` (device, running and waiting counts), `PUT /groups/{name}` (`max_concurrent`, `null` removes it) |
+| Groups | `GET /groups` (device, running and waiting counts), `PUT /groups/{name}` (`max_concurrent` and `jump_host`; `null` removes one, leaving it out keeps it) |
 | Settings | `GET/PUT /settings/retention`, `POST /settings/retention/preview`, `POST /settings/retention/run`, `GET/PUT /settings/secrets`, `POST /settings/secrets/scrub[?dry_run=true]` |
 | Notifications | `GET/POST /notifications/channels`, `GET/PUT/DELETE /notifications/channels/{id}`, `POST /notifications/channels/{id}/test` |
 | Git export | `GET/PUT /settings/git`, `POST /settings/git/ssh-key`, `DELETE /settings/git/host-key`, `POST /settings/git/run` |
-| System | `GET /audit`, `GET /version` (no login needed) |
+| System | `GET /audit`, `GET /version` (no login needed), `GET /metrics` (outside `/api/v1`, see [Monitoring](#monitoring-prometheus)) |
 
 **Authentication**
 
@@ -257,12 +264,13 @@ from these permissions and optionally limit them to device groups:
 | `devices:write` | Add, edit, import, delete devices; reset host keys | yes |
 | `devices:backup` | Trigger backups | yes |
 | `configs:read` | View stored configs and diffs | yes |
-| `credentials:read` / `credentials:write` | List / manage credential sets | no |
+| `credentials:read` / `credentials:write` | List / manage credential sets and jump hosts | no |
 | `drivers:read` | List and view drivers | no |
 | `drivers:write` | Create, customize, revert and test drivers (admin role only by default) | no |
 | `users:manage` | Users, roles, SSO mappings, all API keys | no |
 | `settings:write` | Change the retention policy, prune now, set group concurrency limits, configure Git export and notification channels (admin role only by default) | no |
 | `audit:read` | Read the audit log | no |
+| `metrics:read` | Scrape `GET /metrics` (admin role only by default) | no |
 
 Devices in groups a user cannot read are reported as not found. The last
 user able to manage users cannot be disabled, demoted or deleted.
@@ -379,6 +387,41 @@ curl -X POST https://confvault.example.com/api/v1/sources \
 ```
 
 Permissions: `sources:read` (admin, operator) and `sources:write` (admin).
+
+## Jump hosts
+
+When devices can only be reached through an SSH bastion, add it as a jump
+host (**Jump hosts** page, or `PUT /api/v1/jump-hosts/{name}` with
+`{"host": "10.0.0.5", "port": 22, "credential": "bastion"}`). Then choose which
+devices use it:
+
+- **A whole device group:** on the **Device groups** page, or
+  `PUT /api/v1/groups/{group}` with `{"jump_host": "bastion"}`. This also covers
+  devices from inventory sources: put them in a group and set the group's jump
+  host.
+- **One device:** in the device form, the `jump_host` field of the API, or a
+  `jump_host` column in a CSV import. A device's own jump host overrides its
+  group's. On devices from inventory sources it can be set through the API.
+
+How it works:
+
+- The jump host logs in with its own credential set, separate from the
+  devices'. Most bastions want an SSH key: add a credential set with a private
+  key, copy its public key from the Credentials page into `authorized_keys` on
+  the bastion, and the bastion must allow TCP forwarding (OpenSSH:
+  `AllowTcpForwarding yes`, the default).
+- Each worker keeps one SSH connection per jump host and opens a tunnel on it
+  for every device, so the bastion sees one login per worker, not one per
+  device. Devices behind it can use SSH or Telnet. Group concurrency limits
+  still apply.
+- The jump host's SSH key is trusted on first use and pinned, like a device's.
+  If it changes, backups through it fail until you press **Reset key** on the
+  Jump hosts page (`POST /api/v1/jump-hosts/{name}/reset-host-key`). Changing a
+  jump host's address or port forgets the pinned key.
+- *Test against a device* on the Drivers page goes through the device's jump
+  host from the API server, which must then be able to reach the bastion too.
+- A jump host or credential set that is in use cannot be deleted. Changes are
+  in the audit log.
 
 ## Built-in HTTPS
 
@@ -503,6 +546,61 @@ Email was tested against a local SMTP server, and webhooks against a local
 receiver. The Slack and Teams formats follow their documented webhook
 payloads but have not been tested against the real services.
 
+## Monitoring (Prometheus)
+
+Confvault serves metrics in the Prometheus text format in two places.
+
+**Fleet: `GET /metrics` on the API.** These figures come from the database, so
+every API replica returns the same numbers: scrape just one. The endpoint needs
+an API key with `metrics:read`. Create one under **API keys** with only that
+permission, then:
+
+```yaml
+scrape_configs:
+  - job_name: confvault
+    scheme: https            # or http
+    authorization:
+      credentials_file: /etc/prometheus/confvault.key   # the cvk_... key
+    static_configs:
+      - targets: ["confvault.example.com"]
+```
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `confvault_devices` | `group`, `status` | Active devices by last result: `ok`, `failed`, `never` (not backed up yet), `disabled` |
+| `confvault_backups_running` | `group` | Devices being backed up now |
+| `confvault_backups_due` | `group` | Backups that are due and not yet picked up. If this keeps growing, the workers can't keep up: add workers or raise `CONFVAULT_CONCURRENCY` |
+| `confvault_oldest_backup_age_seconds` | `group` | Time since the oldest last good backup of an enabled device in the group |
+| `confvault_secret_warnings` | `group` | Devices whose newest backup has lines that look like a secret |
+| `confvault_config_changes_last_hour` | `group` | Configuration changes stored in the last hour |
+
+Labels are device groups only, never device names, so the number of series
+stays small with any number of devices.
+
+**Each worker: `GET /metrics` on its health port** (`CONFVAULT_HEALTH_LISTEN`,
+port 8081 in the Helm chart). These are counters for that one process and need
+no login, so keep the port on an internal network. In Docker Compose the port is
+off by default.
+
+| Metric | Meaning |
+|---|---|
+| `confvault_worker_backups_total{result}` | Backups finished: `changed`, `unchanged`, `failed`, `lease_lost` (took longer than the lease; result discarded) |
+| `confvault_worker_backup_duration_seconds` | Histogram of the time to back up one device |
+| `confvault_worker_slots`, `confvault_worker_slots_busy` | Devices this worker may back up at once, and how many it is backing up now |
+
+Example alerts:
+
+```yaml
+- alert: ConfvaultBackupsFailing
+  expr: sum by (group) (confvault_devices{status="failed"}) > 0
+  for: 2h
+- alert: ConfvaultBackupStale        # no good backup for 2 days
+  expr: confvault_oldest_backup_age_seconds > 172800
+- alert: ConfvaultWorkersBehind
+  expr: sum(confvault_backups_due) > 100
+  for: 30m
+```
+
 ## Post-quantum cryptography
 
 - **SSH key exchange** prefers the hybrid post-quantum algorithms
@@ -587,6 +685,20 @@ How the pieces behave in a cluster:
   seconds (default 60) for PostgreSQL, and any number of replicas can start
   together: database migrations take a lock.
 
+## Upgrading
+
+Pull or build the new image and restart: `docker compose build && docker compose up -d`.
+Database changes are applied automatically when Confvault starts, and only
+those not applied yet. Every API server and worker checks; a database lock
+makes sure only one applies them, while the others wait. The log says what
+changed, for example
+`database schema updated (2 migration(s)): 0009 metrics, 0010 jump hosts`.
+To apply them on their own first, run `confvault migrate`
+(`docker compose run --rm worker migrate`).
+
+Back up the database before upgrading (see [Portable folder](#portable-folder)):
+changes are not undone when you go back to an older version.
+
 ## One-off mode in Docker (no database)
 
 ```sh
@@ -661,7 +773,8 @@ backreferences are not supported.
 
 ## Known limitations
 
-- The one-off `run` mode (no database) does not pin SSH host keys.
+- The one-off `run` mode (no database) does not pin SSH host keys and cannot use jump hosts or SSH keys.
+- Jump hosts: one hop only (no chain of bastions); SSH private keys must be unencrypted. Inventory sources cannot name a jump host per device: set it on the device group, or on the device itself.
 - Built-in HTTPS has no client-certificate (mTLS) authentication and no HTTP-to-HTTPS redirect port.
 - Single OIDC provider per installation.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.

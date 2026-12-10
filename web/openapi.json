@@ -524,7 +524,7 @@
         "tags": [
           "credentials"
         ],
-        "summary": "Create or replace a credential set. Secrets are write-only.",
+        "summary": "Create or replace a credential set. Secrets are write-only; the public\nhalf of a private key is returned by the list so it can be installed.",
         "description": "Permission: `credentials:write`.",
         "operationId": "set_credential",
         "parameters": [
@@ -737,7 +737,7 @@
         "tags": [
           "devices"
         ],
-        "summary": "Add or update devices from CSV (`text/csv` body). Columns:\n`hostname,host,driver` and optional `transport,port,group,credential`.\nAll rows are validated before any is saved.",
+        "summary": "Add or update devices from CSV (`text/csv` body). Columns:\n`hostname,host,driver` and optional `transport,port,group,credential,jump_host`.\nAn empty `jump_host` keeps the device's current one.\nAll rows are validated before any is saved.",
         "description": "Permission: `devices:write` in each imported device's group.",
         "operationId": "import_devices",
         "requestBody": {
@@ -1382,7 +1382,7 @@
         "tags": [
           "devices"
         ],
-        "summary": "Set or remove a group's concurrency limit. The group need not have\ndevices yet.",
+        "summary": "Change a group's settings: its concurrency limit and default jump host.\nThe group need not have devices yet.",
         "description": "Permission: `settings:write`.",
         "operationId": "set_group",
         "parameters": [
@@ -1416,6 +1416,160 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jump-hosts": {
+      "get": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Every jump host, with how many devices and which groups use it.",
+        "description": "Permission: `credentials:read`.",
+        "operationId": "list_jump_hosts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JumpHost"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jump-hosts/{name}": {
+      "put": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Create or change a jump host. Changing its address or port forgets the\npinned host key.",
+        "description": "Permission: `credentials:write`.",
+        "operationId": "set_jump_host",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JumpHostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JumpHost"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Delete a jump host. Refused while devices or groups use it.",
+        "description": "Permission: `credentials:write`.",
+        "operationId": "delete_jump_host",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jump-hosts/{name}/reset-host-key": {
+      "post": {
+        "tags": [
+          "credentials"
+        ],
+        "summary": "Forget the jump host's pinned SSH host key; the next connection pins\nthe key it presents. Do this only when you know why it changed.",
+        "description": "Permission: `credentials:write`.",
+        "operationId": "reset_jump_host_key",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3274,6 +3428,13 @@
           "name": {
             "type": "string"
           },
+          "public_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public half of the set's SSH key, for `authorized_keys`; `null` = no key."
+          },
           "username": {
             "type": "string"
           }
@@ -3282,8 +3443,7 @@
       "CredentialInput": {
         "type": "object",
         "required": [
-          "username",
-          "password"
+          "username"
         ],
         "properties": {
           "enable_password": {
@@ -3293,7 +3453,15 @@
             ]
           },
           "password": {
-            "type": "string"
+            "type": "string",
+            "description": "May be empty when `private_key` is given."
+          },
+          "private_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unencrypted SSH private key (OpenSSH or PEM), tried before the\npassword. Leave it out for none."
           },
           "username": {
             "type": "string"
@@ -3385,6 +3553,13 @@
               "null"
             ],
             "format": "int32"
+          },
+          "jump_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The device's own jump host; `null` = its group's, if any."
           },
           "last_attempt_at": {
             "type": [
@@ -3485,6 +3660,13 @@
             "format": "int64",
             "description": "Active (not retired) devices."
           },
+          "jump_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Jump host the group's devices go through, unless a device names its own."
+          },
           "max_concurrent": {
             "type": [
               "integer",
@@ -3555,6 +3737,13 @@
           "host": {
             "type": "string",
             "description": "IP address or DNS name to connect to."
+          },
+          "jump_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Jump host to reach the device through. Leave it out to keep the\ncurrent one; `\"\"` to use the group's (or none). Can be set on\ndevices from an inventory source too."
           },
           "port": {
             "type": [
@@ -3947,13 +4136,20 @@
       "GroupBody": {
         "type": "object",
         "properties": {
+          "jump_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Jump host the group's devices go through, unless a device names its\nown; `null` removes it, leaving it out keeps it."
+          },
           "max_concurrent": {
             "type": [
               "integer",
               "null"
             ],
             "format": "int32",
-            "description": "Most devices of the group backed up at the same time, across all\nworkers; `null` removes the limit."
+            "description": "Most devices of the group backed up at the same time, across all\nworkers; `null` removes the limit, leaving it out keeps it."
           }
         },
         "additionalProperties": false
@@ -3990,6 +4186,87 @@
             "minimum": 0
           }
         }
+      },
+      "JumpHost": {
+        "type": "object",
+        "required": [
+          "name",
+          "host",
+          "credential",
+          "devices",
+          "groups",
+          "updated_at"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string",
+            "description": "Credential set used to log in to the jump host."
+          },
+          "devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices that name this jump host themselves."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Device groups that use it by default."
+          },
+          "host": {
+            "type": "string",
+            "description": "Address to connect to."
+          },
+          "host_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pinned SSH host key; `null` until the first connection."
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "SSH port; `null` = 22."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JumpHostInput": {
+        "type": "object",
+        "required": [
+          "host",
+          "credential"
+        ],
+        "properties": {
+          "credential": {
+            "type": "string",
+            "description": "Credential set to log in with (password and/or SSH key)."
+          },
+          "host": {
+            "type": "string",
+            "description": "Address to connect to."
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "SSH port (default 22)."
+          }
+        },
+        "additionalProperties": false
       },
       "LoginRequest": {
         "type": "object",

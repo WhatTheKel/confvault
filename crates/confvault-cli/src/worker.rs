@@ -9,7 +9,10 @@ use chrono::Utc;
 use confvault_core::{Credentials, Drivers, LiveDrivers};
 use confvault_store::{Job, SaveOutcome, Store};
 use confvault_transport::fetch::{Target, fetch};
+use confvault_transport::jump::JumpPool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -26,6 +29,105 @@ pub struct WorkerConfig {
     pub health_listen: Option<std::net::SocketAddr>,
 }
 
+/// This worker's own counters, served at `/metrics` on the health port.
+/// Fleet-wide figures are on the API's `/metrics`.
+#[derive(Default)]
+struct Stats {
+    changed: AtomicU64,
+    unchanged: AtomicU64,
+    failed: AtomicU64,
+    /// Results thrown away because the lease ran out first.
+    lease_lost: AtomicU64,
+    /// Backup durations: counts per bucket of `BUCKETS`, then the sum in ms.
+    buckets: [AtomicU64; BUCKETS.len()],
+    duration_ms_sum: AtomicU64,
+    busy: AtomicU64,
+    slots: AtomicU64,
+}
+
+/// Upper bounds of the duration histogram, in seconds.
+const BUCKETS: [f64; 10] = [1.0, 2.5, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0];
+
+impl Stats {
+    fn observe(&self, took: Duration) {
+        let s = took.as_secs_f64();
+        if let Some(i) = BUCKETS.iter().position(|b| s <= *b) {
+            self.buckets[i].fetch_add(1, Relaxed);
+        }
+        self.duration_ms_sum
+            .fetch_add(took.as_millis() as u64, Relaxed);
+    }
+
+    fn render(&self) -> String {
+        use confvault_api::metrics::head;
+        use std::fmt::Write;
+        let mut out = String::new();
+        head(
+            &mut out,
+            "confvault_worker_backups_total",
+            "counter",
+            "Backups finished by this worker, by result.",
+        );
+        for (r, v) in [
+            ("changed", &self.changed),
+            ("unchanged", &self.unchanged),
+            ("failed", &self.failed),
+            ("lease_lost", &self.lease_lost),
+        ] {
+            let _ = writeln!(
+                out,
+                "confvault_worker_backups_total{{result=\"{r}\"}} {}",
+                v.load(Relaxed)
+            );
+        }
+        head(
+            &mut out,
+            "confvault_worker_backup_duration_seconds",
+            "histogram",
+            "Time to back up one device, from connecting to the snapshot.",
+        );
+        let mut total = 0;
+        for (b, n) in BUCKETS.iter().zip(&self.buckets) {
+            total += n.load(Relaxed);
+            let _ = writeln!(
+                out,
+                "confvault_worker_backup_duration_seconds_bucket{{le=\"{b}\"}} {total}"
+            );
+        }
+        // Backups longer than the last bucket only reach +Inf.
+        let all = self.changed.load(Relaxed)
+            + self.unchanged.load(Relaxed)
+            + self.failed.load(Relaxed)
+            + self.lease_lost.load(Relaxed);
+        let _ = writeln!(
+            out,
+            "confvault_worker_backup_duration_seconds_bucket{{le=\"+Inf\"}} {all}\n\
+             confvault_worker_backup_duration_seconds_sum {}\n\
+             confvault_worker_backup_duration_seconds_count {all}",
+            self.duration_ms_sum.load(Relaxed) as f64 / 1000.0
+        );
+        head(
+            &mut out,
+            "confvault_worker_slots",
+            "gauge",
+            "Devices this worker may back up at the same time (CONFVAULT_CONCURRENCY).",
+        );
+        let _ = writeln!(out, "confvault_worker_slots {}", self.slots.load(Relaxed));
+        head(
+            &mut out,
+            "confvault_worker_slots_busy",
+            "gauge",
+            "Devices this worker is backing up now.",
+        );
+        let _ = writeln!(
+            out,
+            "confvault_worker_slots_busy {}",
+            self.busy.load(Relaxed)
+        );
+        out
+    }
+}
+
 pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> Result<()> {
     let id = format!(
         "{}-{}",
@@ -35,6 +137,9 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     // Long enough that a healthy backup never outlives its lease.
     let lease = cfg.device_timeout + Duration::from_secs(60);
     let slots = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let stats = Arc::new(Stats::default());
+    let jumps = Arc::new(JumpPool::new());
+    stats.slots.store(cfg.concurrency.max(1) as u64, Relaxed);
     let mut tasks = JoinSet::new();
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -54,7 +159,12 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     if let Some(addr) = cfg.health_listen {
         let stale_after = (cfg.poll + cfg.device_timeout).as_secs() as i64 + 60;
         let listener = tokio::net::TcpListener::bind(addr).await?;
-        tokio::spawn(health_server(listener, beat.clone(), stale_after));
+        tokio::spawn(health_server(
+            listener,
+            beat.clone(),
+            stale_after,
+            stats.clone(),
+        ));
     }
     tracing::info!(worker = %id, concurrency = cfg.concurrency, interval_s = cfg.interval.as_secs(), "worker started");
 
@@ -77,10 +187,26 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
                     };
                     for job in jobs {
                         let permit = slots.clone().acquire_owned().await?;
-                        let (store, drivers, cfg, id) =
-                            (store.clone(), drivers.current(), cfg.clone(), id.clone());
+                        let (store, drivers, cfg, id, stats, jumps) = (
+                            store.clone(),
+                            drivers.current(),
+                            cfg.clone(),
+                            id.clone(),
+                            stats.clone(),
+                            jumps.clone(),
+                        );
+                        stats.busy.fetch_add(1, Relaxed);
                         tasks.spawn(async move {
-                            process(&store, &drivers, &cfg, &id, job, mask).await;
+                            let ctx = Ctx {
+                                store: &store,
+                                drivers: &drivers,
+                                cfg: &cfg,
+                                worker: &id,
+                                stats: &stats,
+                                jumps: &jumps,
+                            };
+                            process(&ctx, job, mask).await;
+                            stats.busy.fetch_sub(1, Relaxed);
                             drop(permit);
                         });
                     }
@@ -116,14 +242,25 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     Ok(())
 }
 
-async fn process(
-    store: &Store,
-    drivers: &Drivers,
-    cfg: &WorkerConfig,
-    worker: &str,
-    job: Job,
-    mask: bool,
-) {
+/// What one backup needs from its worker.
+struct Ctx<'a> {
+    store: &'a Store,
+    drivers: &'a Drivers,
+    cfg: &'a WorkerConfig,
+    worker: &'a str,
+    stats: &'a Stats,
+    jumps: &'a JumpPool,
+}
+
+async fn process(ctx: &Ctx<'_>, job: Job, mask: bool) {
+    let Ctx {
+        store,
+        drivers,
+        cfg,
+        worker,
+        stats,
+        jumps,
+    } = *ctx;
     let d = &job.device;
     let started = Instant::now();
     let interval = d
@@ -139,11 +276,14 @@ async fn process(
             password: job.password.clone(),
             enable_password: job.enable_password.clone(),
         };
+        let jump = job.jump.as_ref().map(confvault_api::jump_spec);
         let target = Target {
             host: &d.host,
             port: d.port.and_then(|p| u16::try_from(p).ok()),
             transport: &d.transport,
             trusted_host_key: d.host_key.as_deref(),
+            private_key: job.private_key.as_deref(),
+            via: jump.as_ref().map(|j| (jumps, j)),
         };
         tokio::time::timeout(
             cfg.device_timeout,
@@ -154,9 +294,16 @@ async fn process(
     }
     .await;
     let took = started.elapsed();
+    stats.observe(took);
 
     match result {
         Ok(f) => {
+            if let (Some(j), Some(key)) = (&job.jump, &f.jump_host_key)
+                && j.host_key.is_none()
+                && let Err(e) = store.pin_jump_host_key(j.id, key).await
+            {
+                tracing::warn!(jump_host = %j.name, "pinning the host key failed: {e}");
+            }
             // Up to 5% jitter keeps a fleet imported at once from staying in
             // lockstep.
             let jitter = rand::random_range(0.0..0.05);
@@ -182,21 +329,28 @@ async fn process(
                     lines_added,
                     lines_removed,
                 }) => {
+                    stats.changed.fetch_add(1, Relaxed);
                     tracing::info!(device = %d.hostname, ms = took.as_millis() as u64, version = seq, added = lines_added, removed = lines_removed, "changed")
                 }
                 Ok(SaveOutcome::Unchanged) => {
+                    stats.unchanged.fetch_add(1, Relaxed);
                     tracing::info!(device = %d.hostname, ms = took.as_millis() as u64, "unchanged")
                 }
                 Ok(SaveOutcome::LeaseLost) => {
+                    stats.lease_lost.fetch_add(1, Relaxed);
                     tracing::warn!(device = %d.hostname, "lease expired before finishing; result discarded")
                 }
-                Err(e) => tracing::error!(device = %d.hostname, "saving failed: {e}"),
+                Err(e) => {
+                    stats.failed.fetch_add(1, Relaxed);
+                    tracing::error!(device = %d.hostname, "saving failed: {e}")
+                }
             }
         }
         Err(e) => {
             // Retry sooner than the full interval: 1, 2, 4 ... 64 minutes.
             let backoff = Duration::from_secs(60 << d.consecutive_failures.clamp(0, 6));
             let next = Utc::now() + backoff.min(interval);
+            stats.failed.fetch_add(1, Relaxed);
             let msg = format!("{e:#}");
             tracing::warn!(device = %d.hostname, "failed: {msg}");
             if let Err(e) = store.finish_failure(d.id, worker, &msg, took, next).await {
@@ -239,11 +393,13 @@ async fn prune_loop(store: Store) {
     }
 }
 
-/// A minimal HTTP responder: 200 while the worker loop is alive, else 503.
+/// A minimal HTTP responder. `GET /metrics`: this worker's counters.
+/// Anything else: 200 while the worker loop is alive, else 503.
 async fn health_server(
     listener: tokio::net::TcpListener,
     beat: Arc<std::sync::atomic::AtomicI64>,
     stale_after: i64,
+    stats: Arc<Stats>,
 ) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     loop {
@@ -253,16 +409,27 @@ async fn health_server(
             continue;
         };
         let age = Utc::now().timestamp() - beat.load(std::sync::atomic::Ordering::Relaxed);
+        let stats = stats.clone();
         tokio::spawn(async move {
             let mut buf = [0u8; 512];
             let _ = tokio::time::timeout(Duration::from_secs(2), sock.read(&mut buf)).await;
-            let (status, body) = if age <= stale_after {
-                ("200 OK", "ok\n")
+            let (status, ctype, body) = if buf.starts_with(b"GET /metrics ") {
+                (
+                    "200 OK",
+                    confvault_api::metrics::CONTENT_TYPE,
+                    stats.render(),
+                )
+            } else if age <= stale_after {
+                ("200 OK", "text/plain", "ok\n".into())
             } else {
-                ("503 Service Unavailable", "worker loop stalled\n")
+                (
+                    "503 Service Unavailable",
+                    "text/plain",
+                    "worker loop stalled\n".into(),
+                )
             };
             let res = format!(
-                "HTTP/1.1 {status}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = sock.write_all(res.as_bytes()).await;
@@ -283,4 +450,33 @@ pub async fn shutdown_signal() {
     }
     #[cfg(not(unix))]
     let _ = ctrl_c.await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_metrics_histogram_is_cumulative() {
+        let s = Stats::default();
+        s.slots.store(4, Relaxed);
+        for (secs, r) in [(0.5, &s.unchanged), (3.0, &s.changed), (900.0, &s.failed)] {
+            s.observe(Duration::from_secs_f64(secs));
+            r.fetch_add(1, Relaxed);
+        }
+        let out = s.render();
+        for line in [
+            r#"confvault_worker_backups_total{result="changed"} 1"#,
+            r#"confvault_worker_backups_total{result="failed"} 1"#,
+            r#"confvault_worker_backup_duration_seconds_bucket{le="1"} 1"#,
+            r#"confvault_worker_backup_duration_seconds_bucket{le="5"} 2"#,
+            r#"confvault_worker_backup_duration_seconds_bucket{le="600"} 2"#,
+            r#"confvault_worker_backup_duration_seconds_bucket{le="+Inf"} 3"#,
+            "confvault_worker_backup_duration_seconds_sum 903.5",
+            "confvault_worker_backup_duration_seconds_count 3",
+            "confvault_worker_slots 4",
+        ] {
+            assert!(out.lines().any(|l| l == line), "missing {line:?} in\n{out}");
+        }
+    }
 }
