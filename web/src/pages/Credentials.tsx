@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, call, type Schemas } from "../api/client";
 import { Forbidden } from "../components/Layout";
-import { Badge, Button, Confirm, Dialog, EmptyState, ErrorNote, Field, Input, Mono, PageHeader, Panel, Skeleton, Table, Td, Textarea, Th } from "../components/ui";
+import { Badge, Button, Confirm, Dialog, EmptyState, ErrorNote, Field, Input, Mono, PageHeader, Panel, Select, Skeleton, Table, Td, Textarea, Th } from "../components/ui";
 import { copyText } from "../lib/clipboard";
 import { useCan } from "../lib/auth";
 
@@ -39,7 +39,7 @@ export function Credentials() {
           <EmptyState
             icon={<Password size={20} />}
             title="No credential sets"
-            action={write && <Button variant="primary" onClick={() => setEditing({ name: "default", username: "", has_enable_password: false, public_key: null })}>Create the default set</Button>}
+            action={write && <Button variant="primary" onClick={() => setEditing({ name: "default", username: "", has_enable_password: false, public_key: null, fallback: null })}>Create the default set</Button>}
           >
             Backups need a login. Create a set named default; it is used by every device that doesn't name another.
           </EmptyState>
@@ -51,6 +51,7 @@ export function Credentials() {
                 <Th>Username</Th>
                 <Th>Enable password</Th>
                 <Th>SSH key</Th>
+                <Th>If refused, try</Th>
                 <Th className="w-0" />
               </tr>
             </thead>
@@ -61,7 +62,7 @@ export function Credentials() {
                     {c ? (
                       <span className="flex items-center gap-2">
                         <Mono className="font-medium">{c.name}</Mono>
-                        {c.name === "default" && <Badge tone="accent">Fallback</Badge>}
+                        {c.name === "default" && <Badge tone="accent">Default</Badge>}
                       </span>
                     ) : (
                       <Skeleton className="h-4 w-32" />
@@ -93,6 +94,7 @@ export function Credentials() {
                       "None"
                     )}
                   </Td>
+                  <Td className="text-muted">{!c ? <Skeleton className="h-4 w-16" /> : c.fallback ? <Mono>{c.fallback}</Mono> : "Nothing"}</Td>
                   <Td>
                     {c && write && (
                       <div className="flex justify-end gap-1.5">
@@ -136,7 +138,9 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
   const [password, setPassword] = useState("");
   const [enable, setEnable] = useState("");
   const [key, setKey] = useState("");
+  const [fallback, setFallback] = useState("");
   const [busy, setBusy] = useState(false);
+  const sets = useQuery({ queryKey: ["credentials"], queryFn: () => call(api.GET("/credentials")), enabled: !!cred });
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     if (!cred) return;
@@ -145,6 +149,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
     setPassword("");
     setEnable("");
     setKey("");
+    setFallback(cred === "new" ? "" : (cred.fallback ?? ""));
     setError(null);
   }, [cred]);
 
@@ -174,7 +179,7 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
             await call(
               api.PUT("/credentials/{name}", {
                 params: { path: { name: name.trim() } },
-                body: { username, password, enable_password: enable || null, private_key: key.trim() || null },
+                body: { username, password, enable_password: enable || null, private_key: key.trim() || null, fallback: fallback || null },
               }),
             );
             toast.success("Credential set saved");
@@ -208,6 +213,23 @@ function CredForm({ cred, onClose, existing }: { cred: Cred | "new" | null; onCl
         </Field>
         <Field label="Enable password" help="Optional, for devices that need privileged mode (Cisco enable).">
           {(id) => <Input id={id} type="password" autoComplete="new-password" value={enable} onChange={(e) => setEnable(e.target.value)} />}
+        </Field>
+        <Field
+          label="If the login is refused, try"
+          help="Another set to try when the device refuses this one, for example while passwords are being changed. A backup tries at most 3 sets, and only after a refused login. The set that worked is tried first next time."
+        >
+          {(id) => (
+            <Select id={id} value={fallback} onChange={(e) => setFallback(e.target.value)}>
+              <option value="">Nothing</option>
+              {sets.data
+                ?.filter((c) => c.name !== name.trim())
+                .map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} ({c.username})
+                  </option>
+                ))}
+            </Select>
+          )}
         </Field>
         {error != null && <ErrorNote error={error} />}
       </form>

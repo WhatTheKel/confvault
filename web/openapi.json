@@ -3501,6 +3501,13 @@
           "has_enable_password"
         ],
         "properties": {
+          "fallback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set to try next when this one's login is refused."
+          },
           "has_enable_password": {
             "type": "boolean"
           },
@@ -3530,6 +3537,13 @@
               "string",
               "null"
             ]
+          },
+          "fallback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The set to try when this one's login is refused (at most 3 sets\nper backup). Leave it out or empty for none."
           },
           "password": {
             "type": "string",
@@ -3647,6 +3661,13 @@
             ],
             "format": "date-time"
           },
+          "last_credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The credential set the last successful backup logged in with."
+          },
           "last_duration_ms": {
             "type": [
               "integer",
@@ -3672,6 +3693,13 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "last_transport": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ssh` or `telnet`: what the last successful backup used."
           },
           "next_run_at": {
             "type": "string",

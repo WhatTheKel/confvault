@@ -133,8 +133,10 @@ fn validate(s: &AppState, hostname: &str, d: DeviceInput) -> ApiResult<(NewDevic
         )));
     }
     let transport = d.transport.unwrap_or_else(|| "ssh".into());
-    if transport != "ssh" && transport != "telnet" {
-        return Err(ApiError::bad_request("transport must be ssh or telnet"));
+    if !confvault_core::TRANSPORTS.contains(&transport.as_str()) {
+        return Err(ApiError::bad_request(
+            "transport must be ssh, telnet or ssh_telnet (SSH, then Telnet)",
+        ));
     }
     if d.port.is_some_and(|p| !(1..=65535).contains(&p)) {
         return Err(ApiError::bad_request("port must be 1-65535"));

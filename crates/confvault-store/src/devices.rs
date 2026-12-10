@@ -36,13 +36,18 @@ pub struct Device {
     pub secret_warnings: Option<sqlx::types::Json<Vec<crate::SecretWarning>>>,
     /// The device's own jump host; `null` = its group's, if any.
     pub jump_host: Option<String>,
+    /// The credential set the last successful backup logged in with.
+    pub last_credential: Option<String>,
+    /// `ssh` or `telnet`: what the last successful backup used.
+    pub last_transport: Option<String>,
 }
 
 const DEVICE_COLUMNS: &str = "d.id, d.hostname, d.host, d.port, d.transport, d.driver, d.device_group,
     c.name AS credential, d.enabled, d.source, d.interval_secs, d.next_run_at, d.last_attempt_at,
     d.last_success_at, d.last_status, d.last_error, d.last_duration_ms, d.consecutive_failures, d.host_key,
     d.source_id, d.source_ref, d.retired_at, d.secret_warnings,
-    (SELECT name FROM jump_hosts WHERE id = d.jump_host_id) AS jump_host";
+    (SELECT name FROM jump_hosts WHERE id = d.jump_host_id) AS jump_host,
+    (SELECT name FROM credentials WHERE id = d.last_credential_id) AS last_credential, d.last_transport";
 
 /// Filters for [`Store::list_devices_page`].
 #[derive(Debug, Clone, Default)]
@@ -79,17 +84,42 @@ pub struct CredentialInfo {
     pub has_enable_password: bool,
     /// Public half of the set's SSH key, for `authorized_keys`; `null` = no key.
     pub public_key: Option<String>,
+    /// The set to try next when this one's login is refused.
+    pub fallback: Option<String>,
 }
+
+/// How many credential sets one backup may try: the device's own and the
+/// fallbacks it leads to. Each refused login can count towards a lockout.
+pub const MAX_LOGINS: usize = 3;
 
 /// A claimed backup job with decrypted credentials.
 pub struct Job {
     pub device: Device,
+    /// Credential sets to try, in order, until one is not refused: the one
+    /// that worked last time first, then the device's set and its
+    /// fallbacks. Never empty.
+    pub logins: Vec<DeviceLogin>,
+    /// The jump host to go through (the device's own, else its group's).
+    pub jump: Option<JumpLogin>,
+}
+
+/// A credential set with its secrets decrypted.
+#[derive(Clone)]
+pub struct DeviceLogin {
+    pub credential_id: i64,
+    pub credential: String,
     pub username: String,
     pub password: String,
     pub enable_password: Option<String>,
     pub private_key: Option<String>,
-    /// The jump host to go through (the device's own, else its group's).
-    pub jump: Option<JumpLogin>,
+}
+
+impl std::fmt::Debug for DeviceLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceLogin")
+            .field("credential", &self.credential)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A jump host with its decrypted credentials.
@@ -117,10 +147,9 @@ impl std::fmt::Debug for Job {
 struct JobRow {
     #[sqlx(flatten)]
     device: Device,
-    username: Option<String>,
-    password_enc: Option<Vec<u8>>,
-    enable_password_enc: Option<Vec<u8>>,
-    private_key_enc: Option<Vec<u8>>,
+    #[sqlx(flatten)]
+    login: LoginRow,
+    last_credential_id: Option<i64>,
     jump_id: Option<i64>,
     jump_name: Option<String>,
     jump_address: Option<String>,
@@ -132,7 +161,40 @@ struct JobRow {
 }
 
 /// Columns and joins that complete a [`JobRow`] from a devices row `d`.
-const JOB_COLUMNS: &str = "c.username, c.password_enc, c.enable_password_enc, c.private_key_enc,
+/// A credential row, encrypted.
+#[derive(sqlx::FromRow)]
+struct LoginRow {
+    credential_id: Option<i64>,
+    credential_name: Option<String>,
+    username: Option<String>,
+    password_enc: Option<Vec<u8>>,
+    enable_password_enc: Option<Vec<u8>>,
+    private_key_enc: Option<Vec<u8>>,
+}
+
+const UNDECRYPTABLE: &str = "cannot decrypt the device credentials: wrong CONFVAULT_MASTER_KEY?";
+
+impl LoginRow {
+    fn decrypt(self, c: &crate::Crypto) -> std::result::Result<Option<DeviceLogin>, &'static str> {
+        let (Some(credential_id), Some(username), Some(pw)) =
+            (self.credential_id, self.username, self.password_enc)
+        else {
+            return Ok(None);
+        };
+        let dec = |b: Option<Vec<u8>>| b.map(|b| c.decrypt(&b)).transpose();
+        Ok(Some(DeviceLogin {
+            credential_id,
+            credential: self.credential_name.unwrap_or_default(),
+            username,
+            password: c.decrypt(&pw).map_err(|_| UNDECRYPTABLE)?,
+            enable_password: dec(self.enable_password_enc).map_err(|_| UNDECRYPTABLE)?,
+            private_key: dec(self.private_key_enc).map_err(|_| UNDECRYPTABLE)?,
+        }))
+    }
+}
+
+const JOB_COLUMNS: &str = "c.id AS credential_id, c.name AS credential_name,
+    c.username, c.password_enc, c.enable_password_enc, c.private_key_enc, d.last_credential_id,
     j.id AS jump_id, j.name AS jump_name, j.host AS jump_address, j.port AS jump_port,
     j.host_key AS jump_host_key, jc.username AS jump_username,
     jc.password_enc AS jump_password_enc, jc.private_key_enc AS jump_private_key_enc";
@@ -144,12 +206,28 @@ const JOB_JOINS: &str = "LEFT JOIN credentials c
 
 impl JobRow {
     /// Decrypt into a job; `Err` carries the reason for the device's status.
-    fn into_job(self, c: &crate::Crypto) -> std::result::Result<Job, &'static str> {
-        const UNDECRYPTABLE: &str =
-            "cannot decrypt the device credentials: wrong CONFVAULT_MASTER_KEY?";
-        let (Some(username), Some(pw)) = (self.username, self.password_enc) else {
+    /// `fallbacks` are the sets the device's set leads to, in order.
+    fn into_job(
+        self,
+        c: &crate::Crypto,
+        fallbacks: Vec<LoginRow>,
+    ) -> std::result::Result<Job, &'static str> {
+        let Some(first) = self.login.decrypt(c)? else {
             return Err("no credentials: assign a credential set or create one named 'default'");
         };
+        let mut logins = vec![first];
+        for f in fallbacks {
+            logins.extend(f.decrypt(c)?);
+        }
+        logins.truncate(MAX_LOGINS);
+        // What worked last time goes first: a device moved to new
+        // credentials does not get a refused login on every backup.
+        if let Some(i) = logins
+            .iter()
+            .position(|l| Some(l.credential_id) == self.last_credential_id)
+        {
+            logins[..=i].rotate_right(1);
+        }
         let dec = |b: Option<Vec<u8>>| b.map(|b| c.decrypt(&b)).transpose();
         let jump = match (self.jump_id, self.jump_username, self.jump_password_enc) {
             (Some(id), Some(username), Some(pw)) => Some(JumpLogin {
@@ -165,10 +243,7 @@ impl JobRow {
             _ => None,
         };
         Ok(Job {
-            password: c.decrypt(&pw).map_err(|_| UNDECRYPTABLE)?,
-            enable_password: dec(self.enable_password_enc).map_err(|_| UNDECRYPTABLE)?,
-            private_key: dec(self.private_key_enc).map_err(|_| UNDECRYPTABLE)?,
-            username,
+            logins,
             jump,
             device: self.device,
         })
@@ -226,10 +301,102 @@ impl Store {
         Ok(())
     }
 
+    /// The sets `credential_id` falls back to, in order, at most
+    /// [`MAX_LOGINS`] - 1 and each once.
+    async fn fallbacks(&self, credential_id: Option<i64>) -> Result<Vec<LoginRow>> {
+        let Some(id) = credential_id else {
+            return Ok(Vec::new());
+        };
+        Ok(sqlx::query_as(
+            "WITH RECURSIVE chain (id, depth, seen) AS (
+                SELECT fallback_id, 1, ARRAY[id] FROM credentials
+                WHERE id = $1 AND fallback_id IS NOT NULL
+              UNION ALL
+                SELECT c.fallback_id, ch.depth + 1, ch.seen || ch.id
+                FROM chain ch JOIN credentials c ON c.id = ch.id
+                WHERE c.fallback_id IS NOT NULL AND ch.depth < $2
+                  AND NOT c.fallback_id = ANY (ch.seen || ch.id))
+             SELECT c.id AS credential_id, c.name AS credential_name, c.username, c.password_enc,
+                c.enable_password_enc, c.private_key_enc
+             FROM chain ch JOIN credentials c ON c.id = ch.id
+             WHERE NOT ch.id = ANY (ch.seen)
+             ORDER BY ch.depth",
+        )
+        .bind(id)
+        .bind(MAX_LOGINS as i32 - 1)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Whether `name` may fall back to `fallback`: it must exist and not
+    /// lead back to `name`. `name` need not exist yet.
+    pub async fn check_credential_fallback(&self, name: &str, fallback: &str) -> Result<()> {
+        if name == fallback {
+            return Err(StoreError::Invalid(
+                "a credential set cannot fall back to itself".into(),
+            ));
+        }
+        let f = self
+            .credential_id(Some(fallback))
+            .await
+            .map_err(|_| StoreError::Invalid(format!("no credential set named {fallback:?}")))?
+            .expect("a name was given");
+        let loops: bool = sqlx::query_scalar(
+            "WITH RECURSIVE chain (id, depth) AS (
+                SELECT $1::bigint, 1
+              UNION ALL
+                SELECT c.fallback_id, ch.depth + 1 FROM chain ch JOIN credentials c ON c.id = ch.id
+                WHERE c.fallback_id IS NOT NULL AND ch.depth < 100)
+             SELECT EXISTS (SELECT 1 FROM chain ch JOIN credentials c ON c.id = ch.id WHERE c.name = $2)",
+        )
+        .bind(f)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await?;
+        if loops {
+            return Err(StoreError::Invalid(format!(
+                "{name:?} cannot fall back to {fallback:?}: that leads back to {name:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Set (or with `None` clear) the set to try when `name`'s login is
+    /// refused. Check it first with [`Store::check_credential_fallback`].
+    pub async fn set_credential_fallback(&self, name: &str, fallback: Option<&str>) -> Result<()> {
+        let fallback_id = self.credential_id(fallback).await?;
+        sqlx::query("UPDATE credentials SET fallback_id = $2, updated_at = now() WHERE name = $1")
+            .bind(name)
+            .bind(fallback_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// Remember how the last successful backup logged in.
+    pub async fn record_device_login(
+        &self,
+        device_id: i64,
+        credential_id: i64,
+        transport: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE devices SET last_credential_id = $2, last_transport = $3
+             WHERE id = $1 AND (last_credential_id IS DISTINCT FROM $2 OR last_transport IS DISTINCT FROM $3)",
+        )
+        .bind(device_id)
+        .bind(credential_id)
+        .bind(transport)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub async fn list_credentials(&self) -> Result<Vec<CredentialInfo>> {
         Ok(sqlx::query_as(
-            "SELECT name, username, enable_password_enc IS NOT NULL AS has_enable_password, public_key
-             FROM credentials ORDER BY name",
+            "SELECT c.name, c.username, c.enable_password_enc IS NOT NULL AS has_enable_password,
+                c.public_key, f.name AS fallback
+             FROM credentials c LEFT JOIN credentials f ON f.id = c.fallback_id ORDER BY c.name",
         )
         .fetch_all(&self.pool)
         .await?)
@@ -504,7 +671,8 @@ impl Store {
         let mut jobs = Vec::with_capacity(rows.len());
         for r in rows {
             let id = r.device.id;
-            match r.into_job(self.crypto()?) {
+            let fallbacks = self.fallbacks(r.login.credential_id).await?;
+            match r.into_job(self.crypto()?, fallbacks) {
                 Ok(job) => jobs.push(job),
                 // No or undecryptable credentials: fail this device visibly
                 // instead of skipping it or stalling the whole batch.
@@ -534,7 +702,8 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?
             .ok_or_else(|| StoreError::NotFound(format!("device {hostname:?}")))?;
-        r.into_job(self.crypto()?)
+        let fallbacks = self.fallbacks(r.login.credential_id).await?;
+        r.into_job(self.crypto()?, fallbacks)
             .map_err(|e| StoreError::Conflict(e.into()))
     }
 
@@ -624,8 +793,8 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), 10);
-        assert_eq!(a[0].password, "pw");
-        assert_eq!(a[0].enable_password.as_deref(), Some("en"));
+        assert_eq!(a[0].logins[0].password, "pw");
+        assert_eq!(a[0].logins[0].enable_password.as_deref(), Some("en"));
         assert!(
             s.claim_due("w3", 10, lease).await.unwrap().is_empty(),
             "leased devices are not re-claimed"

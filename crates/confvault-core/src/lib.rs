@@ -11,4 +11,8 @@ pub use driver::{
     Driver, DriverError, Drivers, Entry as DriverEntry, LiveDrivers, Origin as DriverOrigin,
 };
 pub use secrets::SecretWarning;
+
+/// How a device can be reached. `ssh_telnet` tries SSH and uses Telnet
+/// only when SSH cannot be spoken at all.
+pub const TRANSPORTS: &[&str] = &["ssh", "telnet", "ssh_telnet"];
 pub use session::{Conn, Credentials, SessionError, SessionOptions, backup, finish_snapshot};

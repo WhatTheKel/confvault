@@ -144,6 +144,23 @@ Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
   private key, or both; the key is tried first. Keys must be unencrypted
   (OpenSSH or PEM format); the Credentials page shows the public half to put
   in `authorized_keys`.
+- **Fallback credentials:** a credential set can name another to try when
+  the device refuses its login (**If the login is refused, try** on the
+  Credentials page, or `"fallback": "old-tacacs"` in
+  `PUT /credentials/{name}`). This helps while passwords are being changed,
+  or when a few devices still use local accounts. The chain can go on, but one backup tries at
+  most 3 sets, and only after a refused login: a timeout or a changed host
+  key fails at once. The set that worked is remembered per device and tried
+  first next time, so a device that moved to new credentials doesn't get a
+  refused login on every backup. The device page shows when it is not the
+  device's own set. Deleting a set ends any chain at that point. Each
+  refused login can count towards a lockout on the device or the AAA server.
+- **SSH, then Telnet** (transport `ssh_telnet`): SSH first, and Telnet on
+  port 23 only when SSH cannot be spoken at all, meaning the connection is refused or times out, or the
+  SSH handshake fails. A refused SSH login or a changed host key never falls
+  back, because Telnet would send the same password unencrypted. A port set
+  on the device is the SSH port. When Telnet is used, the worker logs why
+  and the device page says so.
 - **Group concurrency limits** (Device groups page, `PUT /groups/{name}`):
   cap how many devices of one group are backed up at the same time, across
   all workers. For example, use it for a branch behind a slow link, or a site

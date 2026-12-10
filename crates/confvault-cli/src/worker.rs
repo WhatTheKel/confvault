@@ -7,8 +7,9 @@
 use anyhow::Result;
 use chrono::Utc;
 use confvault_core::{Credentials, Drivers, LiveDrivers};
+use confvault_store::DeviceLogin;
 use confvault_store::{Job, SaveOutcome, Store};
-use confvault_transport::fetch::{Target, fetch};
+use confvault_transport::fetch::{Target, fetch, is_auth_failure};
 use confvault_transport::jump::JumpPool;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -273,33 +274,48 @@ async fn process(ctx: &Ctx<'_>, job: Job, mask: bool) {
         let driver = drivers
             .get(&d.driver)
             .ok_or_else(|| anyhow::anyhow!("unknown driver {:?}", d.driver))?;
-        let creds = Credentials {
-            username: job.username.clone(),
-            password: job.password.clone(),
-            enable_password: job.enable_password.clone(),
-        };
         let jump = job.jump.as_ref().map(confvault_api::jump_spec);
-        let target = Target {
-            host: &d.host,
-            port: d.port.and_then(|p| u16::try_from(p).ok()),
-            transport: &d.transport,
-            trusted_host_key: d.host_key.as_deref(),
-            private_key: job.private_key.as_deref(),
-            via: jump.as_ref().map(|j| (jumps, j)),
-        };
-        tokio::time::timeout(
-            cfg.device_timeout,
-            fetch(&target, &driver, &creds, cfg.io_timeout, mask),
-        )
+        try_logins(&job.logins, &d.hostname, |login| {
+            let creds = Credentials {
+                username: login.username.clone(),
+                password: login.password.clone(),
+                enable_password: login.enable_password.clone(),
+            };
+            let target = Target {
+                host: &d.host,
+                port: d.port.and_then(|p| u16::try_from(p).ok()),
+                transport: &d.transport,
+                trusted_host_key: d.host_key.as_deref(),
+                private_key: login.private_key.as_deref(),
+                via: jump.as_ref().map(|j| (jumps, j)),
+            };
+            let driver = &driver;
+            async move { fetch(&target, driver, &creds, cfg.io_timeout, mask).await }
+        })
         .await
-        .map_err(|_| anyhow::anyhow!("device timeout after {:?}", cfg.device_timeout))?
-    }
-    .await;
+    };
+    let result = tokio::time::timeout(cfg.device_timeout, result)
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow::anyhow!(
+                "device timeout after {:?}",
+                cfg.device_timeout
+            ))
+        });
     let took = started.elapsed();
     stats.observe(took);
 
     match result {
-        Ok(f) => {
+        Ok((f, login)) => {
+            if f.transport == "telnet" && d.transport == "ssh_telnet" {
+                tracing::warn!(device = %d.hostname, "SSH failed, used Telnet: {}", f.ssh_error.as_deref().unwrap_or("?"));
+            }
+            if let Err(e) = store
+                .record_device_login(d.id, login.credential_id, f.transport)
+                .await
+            {
+                tracing::warn!(device = %d.hostname, "recording the login failed: {e}");
+            }
             if let (Some(j), Some(key)) = (&job.jump, &f.jump_host_key)
                 && j.host_key.is_none()
                 && let Err(e) = store.pin_jump_host_key(j.id, key).await
@@ -360,6 +376,35 @@ async fn process(ctx: &Ctx<'_>, job: Job, mask: bool) {
             }
         }
     }
+}
+
+/// Back up with each credential set in turn until one is not refused. Only
+/// a refused login moves on: anything else would fail the same way with
+/// every set, and each refused login can count towards a lockout.
+async fn try_logins<'a, T, F, Fut>(
+    logins: &'a [DeviceLogin],
+    hostname: &str,
+    mut attempt: F,
+) -> anyhow::Result<(T, &'a DeviceLogin)>
+where
+    F: FnMut(&'a DeviceLogin) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let mut refused = Vec::new();
+    for (i, login) in logins.iter().enumerate() {
+        match attempt(login).await {
+            Ok(v) => return Ok((v, login)),
+            Err(e) if i + 1 < logins.len() && is_auth_failure(&e) => {
+                tracing::info!(device = %hostname, credential = %login.credential, "login refused, trying the next credential set");
+                refused.push(login.credential.as_str());
+            }
+            Err(e) if refused.is_empty() => return Err(e),
+            Err(e) => {
+                return Err(e.context(format!("login refused with {} first", refused.join(", "))));
+            }
+        }
+    }
+    Err(anyhow::anyhow!("no credentials"))
 }
 
 /// Lines of a snapshot that still look like secrets (positions only).
@@ -472,6 +517,62 @@ pub async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn login(name: &str) -> DeviceLogin {
+        DeviceLogin {
+            credential_id: 0,
+            credential: name.into(),
+            username: name.into(),
+            password: String::new(),
+            enable_password: None,
+            private_key: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn next_credential_set_only_after_a_refused_login() {
+        use confvault_transport::TransportError;
+        let sets = [login("a"), login("b"), login("c")];
+        let tried = std::sync::Mutex::new(Vec::new());
+        let run = |ok: &'static str, other_error_at: Option<&'static str>| {
+            tried.lock().unwrap().clear();
+            let tried = &tried;
+            try_logins(&sets, "r1", move |l: &DeviceLogin| {
+                tried.lock().unwrap().push(l.credential.clone());
+                let name = l.credential.clone();
+                async move {
+                    if name == ok {
+                        Ok(name)
+                    } else if Some(name.as_str()) == other_error_at {
+                        Err(anyhow::Error::from(TransportError::ConnectTimeout))
+                    } else {
+                        Err(TransportError::AuthRejected(name).into())
+                    }
+                }
+            })
+        };
+        let (v, used) = run("b", None).await.unwrap();
+        assert_eq!((v.as_str(), used.credential.as_str()), ("b", "b"));
+        assert_eq!(*tried.lock().unwrap(), ["a", "b"]);
+
+        // Not a refused login: stop there.
+        let e = run("c", Some("a")).await.unwrap_err();
+        assert!(format!("{e:#}").contains("timed out"), "{e:#}");
+        assert_eq!(*tried.lock().unwrap(), ["a"]);
+        let e = run("c", Some("b")).await.unwrap_err();
+        assert!(
+            format!("{e:#}").starts_with("login refused with a first: connect timed out"),
+            "{e:#}"
+        );
+
+        // All refused.
+        let e = run("none", None).await.unwrap_err();
+        assert!(
+            format!("{e:#}").starts_with("login refused with a, b first"),
+            "{e:#}"
+        );
+        assert_eq!(*tried.lock().unwrap(), ["a", "b", "c"]);
+    }
 
     #[test]
     fn worker_metrics_histogram_is_cumulative() {

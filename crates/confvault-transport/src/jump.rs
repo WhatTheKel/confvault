@@ -169,7 +169,7 @@ impl JumpPool {
                 }
                 // The bastion refused this destination: a new login won't help.
                 Ok(Err(russh::Error::ChannelOpenFailure(reason))) => {
-                    return Err(TransportError::Jump(format!(
+                    return Err(TransportError::JumpTarget(format!(
                         "jump host {:?} could not connect to {host}:{port} ({reason:?})",
                         jump.name
                     )));

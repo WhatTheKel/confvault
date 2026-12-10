@@ -1,7 +1,7 @@
 //! Backups through a jump host, against in-process SSH and Telnet servers.
 
 use confvault_core::{Credentials, Driver};
-use confvault_transport::fetch::{Target, fetch};
+use confvault_transport::fetch::{Target, fetch, is_auth_failure};
 use confvault_transport::jump::{JumpHost, JumpPool};
 use russh::keys::{Algorithm, PrivateKey};
 use russh::server::{self, Auth, Msg, Server as _, Session, VerifiedPublicKey};
@@ -51,6 +51,8 @@ struct Fake {
     logins: Arc<AtomicUsize>,
     /// Password attempts, right or wrong.
     attempts: Arc<AtomicUsize>,
+    /// Where a forward to port 23 goes (the Telnet fake).
+    port_23: Option<u16>,
     line: String,
     /// Channels running the fake CLI (tunnels carry other data).
     shells: Vec<ChannelId>,
@@ -111,7 +113,11 @@ impl server::Handler for Fake {
         reply: server::ChannelOpenHandle,
         _: &mut Session,
     ) -> Result<(), Self::Error> {
-        let Ok(mut tcp) = TcpStream::connect((host, port as u16)).await else {
+        let port = match (port, self.port_23) {
+            (23, Some(p)) => p,
+            _ => port as u16,
+        };
+        let Ok(mut tcp) = TcpStream::connect((host, port)).await else {
             reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
             return Ok(());
         };
@@ -226,6 +232,7 @@ fn fake(password: &'static str, key: Option<russh::keys::PublicKey>) -> Fake {
         key,
         logins: Arc::new(AtomicUsize::new(0)),
         attempts: Arc::new(AtomicUsize::new(0)),
+        port_23: None,
         line: String::new(),
         shells: vec![],
     }
@@ -429,6 +436,10 @@ async fn a_failed_login_fails_fast_until_settings_change() {
         first.contains("bastion") && first.contains("rejected"),
         "{first}"
     );
+    // The bastion refusing its own login is not the device refusing: no
+    // other device credential set is tried.
+    let e = anyhow::Error::from(pool.open(&wrong, "127.0.0.1", dev, T).await.err().unwrap());
+    assert!(!is_auth_failure(&e), "{e:#}");
     let tried = attempts.load(Ordering::SeqCst);
     let again = pool
         .open(&wrong, "127.0.0.1", dev, T)
@@ -448,4 +459,78 @@ async fn a_failed_login_fails_fast_until_settings_change() {
         .await
         .unwrap();
     assert_eq!(logins.load(Ordering::SeqCst), 1);
+}
+
+/// "SSH, then Telnet" uses Telnet when SSH cannot be reached, never when
+/// the SSH login is refused (that would send the password in clear text).
+#[tokio::test]
+async fn ssh_then_telnet_only_when_ssh_is_unreachable() {
+    let driver = Driver::from_yaml(DRIVER, "test").unwrap();
+    let telnet = telnet_server().await;
+    let mut jump_srv = fake("jpw", None);
+    jump_srv.port_23 = Some(telnet);
+    let jump = password_jump(1, ssh_server(jump_srv).await, "jpw");
+    let ssh_dev = ssh_server(fake("devpw", None)).await;
+    let closed = {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let pool = JumpPool::new();
+    let target = |port, transport| Target {
+        host: "127.0.0.1",
+        port: Some(port),
+        transport,
+        trusted_host_key: None,
+        private_key: None,
+        via: Some((&pool, &jump)),
+    };
+
+    // Nothing listens on the SSH port: Telnet on 23.
+    let f = fetch(
+        &target(closed, "ssh_telnet"),
+        &driver,
+        &creds("devpw"),
+        T,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(f.snapshot.contains("hostname dev"));
+    assert_eq!(f.transport, "telnet");
+    assert!(f.ssh_error.unwrap().contains("could not connect"));
+
+    // SSH answers: SSH it is.
+    let f = fetch(
+        &target(ssh_dev, "ssh_telnet"),
+        &driver,
+        &creds("devpw"),
+        T,
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!((f.transport, f.ssh_error), ("ssh", None));
+
+    // SSH refuses the login: no Telnet, though Telnet would have worked.
+    let e = fetch(
+        &target(ssh_dev, "ssh_telnet"),
+        &driver,
+        &creds("wrong"),
+        T,
+        true,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert!(is_auth_failure(&e), "{e:#}");
+
+    // Plain SSH never tries Telnet.
+    let e = fetch(&target(closed, "ssh"), &driver, &creds("devpw"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        !is_auth_failure(&e) && format!("{e:#}").contains("could not connect"),
+        "{e:#}"
+    );
 }

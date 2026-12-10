@@ -134,7 +134,9 @@ export function DeviceDetail() {
                 {d.host}
                 {d.port ? `:${d.port}` : ""}
               </Mono>{" "}
-              over {d.transport.toUpperCase()}, driver {d.driver}, group {d.device_group}
+              over {transportLabel(d.transport)}, driver {d.driver}, group {d.device_group}
+              {d.last_credential && d.last_credential !== (d.credential ?? "default") && <>. Last login with set {d.last_credential}</>}
+              {d.transport === "ssh_telnet" && d.last_transport === "telnet" && <>. Last backup used Telnet: SSH could not be reached</>}
             </p>
           ) : (
             <Skeleton className="mt-2 h-4 w-80" />
@@ -613,3 +615,7 @@ function ChangesView({
 }
 
 export type { Device };
+
+function transportLabel(t: string): string {
+  return t === "ssh_telnet" ? "SSH, then Telnet" : t.toUpperCase();
+}

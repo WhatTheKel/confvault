@@ -1391,6 +1391,8 @@ export interface components {
             token: string;
         };
         CredentialInfo: {
+            /** @description The set to try next when this one's login is refused. */
+            fallback?: string | null;
             has_enable_password: boolean;
             name: string;
             /** @description Public half of the set's SSH key, for `authorized_keys`; `null` = no key. */
@@ -1399,6 +1401,11 @@ export interface components {
         };
         CredentialInput: {
             enable_password?: string | null;
+            /**
+             * @description The set to try when this one's login is refused (at most 3 sets
+             *     per backup). Leave it out or empty for none.
+             */
+            fallback?: string | null;
             /** @description May be empty when `private_key` is given. */
             password?: string;
             /**
@@ -1438,12 +1445,16 @@ export interface components {
             jump_host?: string | null;
             /** Format: date-time */
             last_attempt_at?: string | null;
+            /** @description The credential set the last successful backup logged in with. */
+            last_credential?: string | null;
             /** Format: int32 */
             last_duration_ms?: number | null;
             last_error?: string | null;
             last_status?: string | null;
             /** Format: date-time */
             last_success_at?: string | null;
+            /** @description `ssh` or `telnet`: what the last successful backup used. */
+            last_transport?: string | null;
             /** Format: date-time */
             next_run_at: string;
             /** Format: int32 */

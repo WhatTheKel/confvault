@@ -21,7 +21,9 @@ mod versions;
 pub use audit::{AuditEntry, AuditQuery, AuditRecord};
 pub use auth::{ApiKeyInfo, Credential, LoginUser, Role, SsoGroupMapping, User, UserPatch};
 pub use crypto::{Crypto, CryptoError};
-pub use devices::{CredentialInfo, Device, DeviceFilter, Job, JumpLogin, NewDevice};
+pub use devices::{
+    CredentialInfo, Device, DeviceFilter, DeviceLogin, Job, JumpLogin, MAX_LOGINS, NewDevice,
+};
 pub use drivers::StoredDriver;
 pub use gitexport::{
     ExportVersion, GitExportConfig, GitExportStatus, GitSecrets, RemoteKind, remote_kind,

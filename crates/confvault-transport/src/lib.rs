@@ -18,6 +18,9 @@ pub enum TransportError {
     Key(String),
     #[error("{0}")]
     Jump(String),
+    /// The jump host could not reach the device's port.
+    #[error("{0}")]
+    JumpTarget(String),
     #[error("authentication rejected for user {0:?}")]
     AuthRejected(String),
     #[error("ssh: {0}")]

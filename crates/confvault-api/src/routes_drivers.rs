@@ -293,10 +293,12 @@ async fn test_driver(
         ))
         .await?;
 
+    // The set that worked last time, else the device's own.
+    let login = &job.logins[0];
     let creds = Credentials {
-        username: job.username.clone(),
-        password: job.password.clone(),
-        enable_password: job.enable_password.clone(),
+        username: login.username.clone(),
+        password: login.password.clone(),
+        enable_password: login.enable_password.clone(),
     };
     let pool = confvault_transport::jump::JumpPool::new();
     let jump = job.jump.as_ref().map(crate::jump_spec);
@@ -306,7 +308,7 @@ async fn test_driver(
         transport: &d.transport,
         // Only a pinned key is trusted; a test never pins a new one.
         trusted_host_key: d.host_key.as_deref(),
-        private_key: job.private_key.as_deref(),
+        private_key: login.private_key.as_deref(),
         via: jump.as_ref().map(|j| (&pool, j)),
     };
     let mask = s.store.secret_policy().await?.mask;

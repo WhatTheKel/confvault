@@ -949,8 +949,8 @@ async fn device(s: &Store, drivers: &Drivers, cmd: DeviceCmd) -> Result<()> {
                     .transport
                     .filter(|t| !t.is_empty())
                     .unwrap_or_else(|| "ssh".into());
-                if transport != "ssh" && transport != "telnet" {
-                    bail!("row {}: transport must be ssh or telnet", i + 2);
+                if !confvault_core::TRANSPORTS.contains(&transport.as_str()) {
+                    bail!("row {}: transport must be ssh, telnet or ssh_telnet", i + 2);
                 }
                 let hostname = row.hostname.clone();
                 s.upsert_device(&NewDevice {

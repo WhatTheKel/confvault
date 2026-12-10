@@ -68,6 +68,9 @@ struct CredentialInput {
     /// Unencrypted SSH private key (OpenSSH or PEM), tried before the
     /// password. Leave it out for none.
     private_key: Option<String>,
+    /// The set to try when this one's login is refused (at most 3 sets
+    /// per backup). Leave it out or empty for none.
+    fallback: Option<String>,
 }
 
 /// Create or replace a credential set. Secrets are write-only; the public
@@ -94,6 +97,10 @@ async fn set_credential(
             "name, username and a password or private key are required",
         ));
     }
+    let fallback = c.fallback.as_deref().filter(|f| !f.is_empty());
+    if let Some(f) = fallback {
+        s.store.check_credential_fallback(&name, f).await?;
+    }
     let public_key = private_key
         .map(confvault_transport::ssh::public_key_of)
         .transpose()
@@ -107,11 +114,12 @@ async fn set_credential(
             private_key.zip(public_key.as_deref()),
         )
         .await?;
+    s.store.set_credential_fallback(&name, fallback).await?;
     s.store
         .audit(&p.audit(
             "credential.set",
             Some(name),
-            Some(serde_json::json!({"username": c.username, "ssh_key": public_key.is_some()})),
+            Some(serde_json::json!({"username": c.username, "ssh_key": public_key.is_some(), "fallback": fallback})),
         ))
         .await?;
     Ok(StatusCode::NO_CONTENT)

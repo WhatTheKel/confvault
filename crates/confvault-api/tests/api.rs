@@ -1567,6 +1567,7 @@ async fn jump_hosts_keys_and_claims() {
         jobs.iter()
             .find(|j| j.device.hostname == "r1")
             .unwrap()
+            .logins[0]
             .password,
         "devpw"
     );
@@ -1838,4 +1839,106 @@ async fn search_inside_configs() {
         hosts(&search(admin.clone(), "q=community%20%3Cremoved%3E").await.1),
         ["br-1"]
     );
+}
+
+#[tokio::test]
+async fn credential_fallbacks() {
+    let Some(t) = T::new().await else { return };
+    let c = t.login("admin", ADMIN_PW).await;
+    let call = |m: &'static str, u: &str, b: Option<Value>| {
+        let (t, c, u) = (&t, c.clone(), u.to_string());
+        async move {
+            let (st, v, _) = t.call(m, &u, Auth::Cookie(&c), b).await;
+            (st, v)
+        }
+    };
+    let set = |name: &'static str, fallback: Option<&'static str>| {
+        call(
+            "PUT",
+            Box::leak(format!("/credentials/{name}").into_boxed_str()),
+            Some(json!({"username": format!("u-{name}"), "password": "pw", "fallback": fallback})),
+        )
+    };
+    for n in ["d", "c", "b", "a"] {
+        assert_eq!(set(n, None).await.0, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(set("a", Some("b")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(set("b", Some("c")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(set("c", Some("d")).await.0, StatusCode::NO_CONTENT);
+
+    // Loops, itself and unknown sets are refused, and change nothing.
+    let (st, v) = call(
+        "PUT",
+        "/credentials/d",
+        Some(json!({"username": "changed", "password": "pw", "fallback": "a"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("leads back"), "{v}");
+    assert_eq!(set("a", Some("a")).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(set("a", Some("zzz")).await.0, StatusCode::BAD_REQUEST);
+    let (_, list) = call("GET", "/credentials", None).await;
+    let get = |n: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == n)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        (get("d")["username"].clone(), get("d")["fallback"].clone()),
+        (json!("u-d"), Value::Null)
+    );
+    assert_eq!(get("a")["fallback"], json!("b"));
+
+    // a -> b -> c, capped at 3 sets per backup.
+    t.store
+        .upsert_device(&NewDevice {
+            hostname: "r1".into(),
+            host: "192.0.2.1".into(),
+            port: None,
+            transport: "ssh_telnet".into(),
+            driver: "cisco_ios".into(),
+            device_group: "default".into(),
+            credential: Some("a".into()),
+            source: "local".into(),
+        })
+        .await
+        .unwrap();
+    let names = |j: &confvault_store::Job| {
+        j.logins
+            .iter()
+            .map(|l| l.credential.clone())
+            .collect::<Vec<_>>()
+    };
+    let jobs = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    assert_eq!(names(&jobs[0]), ["a", "b", "c"]);
+    assert_eq!(jobs[0].logins[1].username, "u-b");
+
+    // What worked last time goes first, the rest keep their order.
+    let c_id = jobs[0].logins[2].credential_id;
+    t.store
+        .record_device_login(jobs[0].device.id, c_id, "telnet")
+        .await
+        .unwrap();
+    let job = t.store.device_with_credentials("r1").await.unwrap();
+    assert_eq!(names(&job), ["c", "a", "b"]);
+    let (_, d) = call("GET", "/devices/r1", None).await;
+    assert_eq!(
+        (d["last_credential"].clone(), d["last_transport"].clone()),
+        (json!("c"), json!("telnet"))
+    );
+
+    // Deleting a set cuts the chain there.
+    assert_eq!(
+        call("DELETE", "/credentials/b", None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let job = t.store.device_with_credentials("r1").await.unwrap();
+    assert_eq!(names(&job), ["a"]);
 }

@@ -165,10 +165,9 @@ impl Common {
         let common: Common =
             serde_json::from_value(config.clone()).map_err(|e| cfg_err(kind, &e.to_string()))?;
         if let Some(t) = &common.transport
-            && t != "ssh"
-            && t != "telnet"
+            && !confvault_core::TRANSPORTS.contains(&t.as_str())
         {
-            return Err(cfg_err(kind, "transport must be ssh or telnet"));
+            return Err(cfg_err(kind, "transport must be ssh, telnet or ssh_telnet"));
         }
         Ok(common)
     }
@@ -255,10 +254,10 @@ impl Common {
                 .transport
                 .or_else(|| self.transport.clone())
                 .unwrap_or_else(|| "ssh".into());
-            if transport != "ssh" && transport != "telnet" {
+            if !confvault_core::TRANSPORTS.contains(&transport.as_str()) {
                 report.skip(
                     &hostname,
-                    format!("transport {transport:?} is not ssh or telnet"),
+                    format!("transport {transport:?} is not ssh, telnet or ssh_telnet"),
                 );
                 continue;
             }

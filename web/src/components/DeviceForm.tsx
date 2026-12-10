@@ -9,7 +9,7 @@ type Form = {
   hostname: string;
   host: string;
   port: string;
-  transport: "ssh" | "telnet";
+  transport: "ssh" | "telnet" | "ssh_telnet";
   driver: string;
   group: string;
   credential: string;
@@ -24,7 +24,7 @@ function fromDevice(d: Device): Form {
     hostname: d.hostname,
     host: d.host,
     port: d.port ? String(d.port) : "",
-    transport: d.transport === "telnet" ? "telnet" : "ssh",
+    transport: d.transport === "telnet" || d.transport === "ssh_telnet" ? d.transport : "ssh",
     driver: d.driver,
     group: d.device_group,
     credential: d.credential ?? "",
@@ -153,7 +153,7 @@ export function DeviceForm({
               pattern="[0-9]*"
               value={f.port}
               onChange={(e) => up("port", e.target.value)}
-              placeholder={f.transport === "ssh" ? "22" : "23"}
+              placeholder={f.transport === "telnet" ? "23" : "22"}
             />
           )}
         </Field>
@@ -166,9 +166,15 @@ export function DeviceForm({
               options={[
                 { value: "ssh", label: "SSH" },
                 { value: "telnet", label: "Telnet" },
+                { value: "ssh_telnet", label: "SSH, then Telnet" },
               ]}
             />
           </div>
+          {f.transport === "ssh_telnet" && (
+            <p className="text-[12px] text-muted">
+              Telnet on port 23 only when SSH cannot be reached, never after a refused SSH login. Telnet sends the password unencrypted.
+            </p>
+          )}
         </div>
         <Field label="Driver" className="sm:col-span-3">
           {(id) =>
