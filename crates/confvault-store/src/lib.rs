@@ -129,6 +129,14 @@ impl Store {
         Ok(Store { pool, crypto: None })
     }
 
+    /// Connect without applying migrations, for commands that only read
+    /// (such as listing drivers): they must not change the schema under
+    /// running workers.
+    pub async fn connect_without_migrating(url: &str) -> Result<Store> {
+        let pool = PgPoolOptions::new().max_connections(1).connect(url).await?;
+        Ok(Store { pool, crypto: None })
+    }
+
     pub fn with_crypto(mut self, crypto: Crypto) -> Store {
         self.crypto = Some(crypto);
         self

@@ -705,8 +705,9 @@ async fn run() -> Result<()> {
             device_timeout,
             keep_secrets,
         } => {
+            let live = with_stored(drivers, cli.database_url.as_deref()).await;
             run_csv(
-                &drivers,
+                &live.current(),
                 &inventory,
                 &out,
                 concurrency,
@@ -793,8 +794,14 @@ async fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Drivers => {
-            for d in drivers.iter() {
-                println!("{:<20} {}", d.name, d.description);
+            let live = with_stored(drivers, cli.database_url.as_deref()).await;
+            for e in live.current().entries() {
+                println!(
+                    "{:<24} {:<9} {}",
+                    e.driver.name,
+                    e.origin.as_str(),
+                    e.driver.description
+                );
             }
             Ok(())
         }
@@ -1241,4 +1248,27 @@ fn store_file(out: &Path, hostname: &str, snapshot: &str) -> Result<Outcome> {
     std::fs::write(&tmp, snapshot)?;
     std::fs::rename(&tmp, &path)?;
     Ok(Outcome::Changed)
+}
+
+/// Built-in and file drivers, plus those saved in the database when
+/// `DATABASE_URL` is set. These commands also work without a database: one
+/// that cannot be reached is reported, not fatal, and not waited for.
+async fn with_stored(drivers: Drivers, url: Option<&str>) -> LiveDrivers {
+    let live = LiveDrivers::new(drivers);
+    if let Some(url) = url {
+        let load = async {
+            let store = Store::connect_without_migrating(url).await?;
+            confvault_api::refresh_drivers(&store, &live).await
+        };
+        match tokio::time::timeout(Duration::from_secs(5), load).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                eprintln!("warning: drivers saved in the database were not loaded: {e}")
+            }
+            Err(_) => eprintln!(
+                "warning: drivers saved in the database were not loaded: no answer within 5 s"
+            ),
+        }
+    }
+    live
 }

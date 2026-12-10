@@ -112,8 +112,9 @@ For backups while running, use `docker compose exec postgres pg_dump -U confvaul
 | `secrets status` / `hide` / `keep` | Whether backups hide passwords and keys (see [Passwords in backups](#passwords-in-backups)) |
 | `secrets scrub [--dry-run]` | Re-apply the current secret rules to all stored history |
 | `git-export [--git-dir D]` | Run the Git export once now (`serve` does this every minute; `--git-dir`/`CONFVAULT_GIT_DIR`, default `data/git`) |
-| `migrate`, `keygen`, `drivers`, `check-driver FILE` | Utilities |
-| `run --inventory FILE.csv --out DIR` | One-off backup to files, no database |
+| `migrate`, `keygen`, `check-driver FILE` | Utilities |
+| `drivers` | List drivers and where each comes from: built in, a file, or the database (when `DATABASE_URL` is set) |
+| `run --inventory FILE.csv --out DIR` | One-off backup to files, no database needed; with `DATABASE_URL` set it can also use drivers saved in the GUI |
 
 Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
 `CONFVAULT_INTERVAL`, `CONFVAULT_CONCURRENCY`, `CONFVAULT_DRIVERS_DIR`,
@@ -1049,7 +1050,6 @@ holds an API key).
 - Config search covers each device's newest version only, not older history, and not retired devices.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
-- `confvault drivers` and the one-off `run` mode see only built-in and file drivers, not those saved in the database.
 - `fortinet_fortios` is for FortiGates without VDOMs; use `fortinet_fortios_vdom` for multi-VDOM ones. The Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
 - MikroTik: put `+ct` after the username in the credential set (e.g. `backup+ct`) to turn off colours and terminal detection.
 - Aruba AOS-S: the backup account should log in as manager; an enable step that asks for a username is not supported.
