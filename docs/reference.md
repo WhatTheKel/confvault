@@ -801,6 +801,100 @@ Patterns use Rust `regex` syntax in multi-line mode (`^`/`$` match per line).
 It runs in linear time, so a bad pattern cannot hang a backup; lookaround and
 backreferences are not supported.
 
+### Files over SCP
+
+Some devices keep their whole configuration in one file. `files` copies files
+over the same SSH login with SCP (the device's `scp -f`), after any
+`commands` (`prompt` is then needed only with commands):
+
+```yaml
+name: pfsense
+files: [/cf/conf/config.xml]
+secrets:
+  - pattern: '<(password|bcrypt-hash|prv)>[^<]+</(password|bcrypt-hash|prv)>'
+    replace: '<$1>&lt;removed&gt;</$2>'
+```
+
+A driver with a single file and no commands stores the file exactly as it is,
+with no section header, so an XML file stays valid XML. Otherwise each part
+gets a header: `==== file /path ====`. Files must be text, at most 64 MiB.
+This needs the SSH transport, and works through jump hosts. Devices that
+offer only SFTP are not supported yet.
+
+### HTTP(S) APIs
+
+`http` backs up through the device's API instead of its CLI. The device's
+transport setting is then ignored, and its port is 443 (80 with `tls: false`)
+unless set:
+
+```yaml
+name: arista_eos_eapi
+http:
+  tls: true          # default
+  auth: basic        # basic: username and password
+                     # bearer: "Authorization: Bearer <password>"
+                     # header: the password in the header named below
+  # header: X-PAN-KEY
+  requests:
+    - method: POST                # GET (default) or POST
+      path: /command-api          # path and query
+      body:                       # optional, sent as JSON
+        jsonrpc: '2.0'
+        method: runCmds
+        params: {version: 1, cmds: [enable, show running-config], format: text}
+        id: confvault
+      extract: /result/1/output   # optional JSON pointer into the reply
+```
+
+- **Certificates:** devices nearly always use self-signed certificates, so
+  Confvault does not check them against a CA. Instead, like an SSH host key,
+  the certificate's SHA-256 fingerprint is trusted on first use and pinned.
+  A different certificate fails the backup until you choose **Forget host
+  key** on the device page (`POST /devices/{hostname}/reset-host-key`), for
+  example after the certificate was renewed. Key exchange prefers the
+  post-quantum hybrid X25519MLKEM768 when the device supports it.
+- **Replies:** HTTP 401 and 403 count as a refused login, so
+  [fallback credentials](#how-it-works) are tried. Other errors fail with the
+  status and the start of the reply. Redirects are not followed. Without
+  `extract` the reply is stored as it is; with it, a string is stored as
+  text and anything else as indented JSON. Replies must be text, at most
+  64 MiB.
+- With several requests, each gets a section header (`==== GET /path ====`).
+- `tls: false` sends the credentials unencrypted: use it only on a
+  management network you trust, as with Telnet.
+- Jump hosts work: each request goes through a tunnel.
+
+### NETCONF
+
+`netconf` backs up with NETCONF (RFC 6241) over SSH: the `netconf` SSH
+subsystem, on port 830 unless the device sets another. The device's transport
+setting is then ignored. Logins, SSH keys, host key pinning, fallback
+credentials and jump hosts work as for SSH.
+
+```yaml
+name: junos_netconf
+netconf:
+  rpcs:              # each the content of one <rpc>; this is the default
+    - <get-config><source><running/></source></get-config>
+    # A subtree filter keeps part of the configuration:
+    # - <get-config><source><running/></source><filter type="subtree"><configuration><system/></configuration></filter></get-config>
+```
+
+- Both framings are supported: the end-of-message marker (base:1.0) and
+  chunked framing (base:1.1), chosen from the device's hello.
+- The content of each reply's `<data>` is stored, indented two spaces per
+  level so that a configuration sent on one line still diffs line by line.
+  Text values are kept exactly; whitespace between elements is not.
+- An `<rpc-error>` fails the backup with the device's error message.
+- The built-in `netconf` driver fetches the running configuration of any
+  NETCONF device and hides values of elements such as `password`, `secret`
+  and `encrypted-password`. Check its output against your platform's YANG
+  models: secrets stored under other names need a rule.
+
+Built-in drivers using these: `pfsense` and `opnsense` (SCP), `netconf`, `arista_eos_eapi`
+and `paloalto_panos_api` (HTTPS; for PAN-OS the credential set's password
+holds an API key).
+
 ## Known limitations
 
 - The one-off `run` mode (no database) does not pin SSH host keys and cannot use jump hosts or SSH keys.

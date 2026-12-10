@@ -22,6 +22,29 @@ exit: exit
 const CONFIG: &str = "hostname dev\r\ninterface ge-0/0/0\r\n";
 const T: Duration = Duration::from_secs(10);
 
+/// The next whole NETCONF message from a session's buffer.
+fn netconf_take(t: &mut (ChannelId, bool, Vec<u8>)) -> Option<String> {
+    let buf = &mut t.2;
+    if !t.1 {
+        let i = buf.windows(6).position(|w| w == b"]]>]]>")?;
+        let msg = String::from_utf8_lossy(&buf[..i]).into_owned();
+        buf.drain(..i + 6);
+        return Some(msg);
+    }
+    let text = String::from_utf8_lossy(buf).into_owned();
+    let end = text.find("\n##\n")?;
+    let mut msg = String::new();
+    let mut rest = &text[..end];
+    while let Some(r) = rest.strip_prefix("\n#") {
+        let nl = r.find('\n')?;
+        let n: usize = r[..nl].parse().ok()?;
+        msg.push_str(&r[nl + 1..nl + 1 + n]);
+        rest = &r[nl + 1 + n..];
+    }
+    buf.drain(..end + 4);
+    Some(msg)
+}
+
 /// What the fake CLI answers to one line of input.
 fn answer(line: &str) -> Option<String> {
     match line.trim() {
@@ -56,6 +79,16 @@ struct Fake {
     line: String,
     /// Channels running the fake CLI (tunnels carry other data).
     shells: Vec<ChannelId>,
+    /// Files served by `scp -f`.
+    files: Vec<(&'static str, &'static str)>,
+    /// SCP transfers: channel, step, the file (`None`: missing).
+    scp: Vec<(ChannelId, u8, Option<&'static str>)>,
+    /// Offer NETCONF base:1.1 (chunked framing).
+    netconf_1_1: bool,
+    /// Refuse the NETCONF subsystem.
+    no_netconf: bool,
+    /// NETCONF sessions: channel, chunked yet, bytes received.
+    netconf: Vec<(ChannelId, bool, Vec<u8>)>,
 }
 
 impl server::Server for Fake {
@@ -153,12 +186,101 @@ impl server::Handler for Fake {
         session.data(channel, "dev# ")
     }
 
+    async fn subsystem_request(
+        &mut self,
+        channel: ChannelId,
+        name: &str,
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        if name != "netconf" || self.no_netconf {
+            return session.channel_failure(channel);
+        }
+        session.channel_success(channel)?;
+        let caps = if self.netconf_1_1 {
+            "<capability>urn:ietf:params:netconf:base:1.1</capability>"
+        } else {
+            ""
+        };
+        self.netconf.push((channel, false, Vec::new()));
+        session.data(
+            channel,
+            format!(
+                "<hello xmlns=\"urn:ietf:params:xml:ns:netconf:base:1.0\"><capabilities><capability>urn:ietf:params:netconf:base:1.0</capability>{caps}</capabilities><session-id>4</session-id></hello>]]>]]>"
+            ),
+        )
+    }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let cmd = String::from_utf8_lossy(data);
+        let Some(path) = cmd
+            .strip_prefix("scp -f '")
+            .and_then(|p| p.strip_suffix('\''))
+        else {
+            return session.channel_failure(channel);
+        };
+        let file = self.files.iter().find(|f| f.0 == path).map(|f| f.1);
+        self.scp.push((channel, 0, file));
+        session.channel_success(channel)
+    }
+
     async fn data(
         &mut self,
         channel: ChannelId,
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if let Some(i) = self.netconf.iter().position(|t| t.0 == channel) {
+            self.netconf[i].2.extend_from_slice(data);
+            while let Some(msg) = netconf_take(&mut self.netconf[i]) {
+                let chunked = self.netconf[i].1;
+                let reply = if msg.contains("<hello") {
+                    self.netconf[i].1 = self.netconf_1_1 && msg.contains("base:1.1");
+                    continue;
+                } else if msg.contains("<get-config>") {
+                    r#"<rpc-reply message-id="1" xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><data><configuration><system><host-name>r1</host-name><root-authentication><encrypted-password>$6$x</encrypted-password></root-authentication></system></configuration></data></rpc-reply>"#
+                } else if msg.contains("<close-session/>") {
+                    "<rpc-reply><ok/></rpc-reply>"
+                } else {
+                    "<rpc-reply><rpc-error><error-tag>operation-not-supported</error-tag><error-message>unknown operation</error-message></rpc-error></rpc-reply>"
+                };
+                if chunked {
+                    // In two chunks, to exercise reassembly.
+                    let (a, b) = reply.split_at(reply.len() / 2);
+                    session.data(
+                        channel,
+                        format!("\n#{}\n{a}\n#{}\n{b}\n##\n", a.len(), b.len()),
+                    )?;
+                } else {
+                    session.data(channel, format!("{reply}]]>]]>"))?;
+                }
+            }
+            return Ok(());
+        }
+        // The SCP source side: each 0 byte from the client is the go-ahead
+        // for the next step.
+        if let Some(t) = self.scp.iter_mut().find(|t| t.0 == channel) {
+            for _ in data.iter().filter(|&&b| b == 0) {
+                match (t.1, t.2) {
+                    (0, Some(f)) => session.data(channel, format!("C0644 {} f\n", f.len()))?,
+                    (0, None) => {
+                        session.data(channel, "\x01scp: no such file or directory\n")?;
+                        session.close(channel)?;
+                    }
+                    (1, Some(f)) => session.data(channel, format!("{f}\0"))?,
+                    _ => {
+                        session.eof(channel)?;
+                        session.close(channel)?;
+                    }
+                }
+                t.1 += 1;
+            }
+            return Ok(());
+        }
         if !self.shells.contains(&channel) {
             return Ok(());
         }
@@ -235,6 +357,11 @@ fn fake(password: &'static str, key: Option<russh::keys::PublicKey>) -> Fake {
         port_23: None,
         line: String::new(),
         shells: vec![],
+        files: vec![],
+        scp: vec![],
+        netconf_1_1: false,
+        no_netconf: false,
+        netconf: vec![],
     }
 }
 
@@ -533,4 +660,171 @@ async fn ssh_then_telnet_only_when_ssh_is_unreachable() {
         !is_auth_failure(&e) && format!("{e:#}").contains("could not connect"),
         "{e:#}"
     );
+}
+
+#[tokio::test]
+async fn copies_files_over_scp() {
+    let mut srv = fake("devpw", None);
+    srv.files = vec![
+        (
+            "/cf/conf/config.xml",
+            "<pfsense>\n\t<password>s3cret</password>\n</pfsense>\n",
+        ),
+        ("/etc/motd", "hello\n"),
+    ];
+    srv.no_netconf = true;
+    let port = ssh_server(srv).await;
+    let target = Target {
+        host: "127.0.0.1",
+        port: Some(port),
+        transport: "ssh",
+        trusted_host_key: None,
+        private_key: None,
+        via: None,
+    };
+
+    // A single file is stored as it is, secrets hidden.
+    let d = Driver::from_yaml(
+        "name: x\nfiles: [/cf/conf/config.xml]\nsecrets:\n  - pattern: '<password>[^<]+</password>'\n    replace: '<password>&lt;removed&gt;</password>'\n",
+        "t",
+    )
+    .unwrap();
+    let f = fetch(&target, &d, &creds("devpw"), T, true).await.unwrap();
+    assert_eq!(
+        f.snapshot,
+        "<pfsense>\n\t<password>&lt;removed&gt;</password>\n</pfsense>\n"
+    );
+    assert!(f.host_key.is_some());
+
+    // Commands and files on one connection: commands first, with headers.
+    let d = Driver::from_yaml(&format!("{DRIVER}files: [/etc/motd]\n"), "t").unwrap();
+    let f = fetch(&target, &d, &creds("devpw"), T, true).await.unwrap();
+    let cmd = f.snapshot.find("! ==== show running-config ====").unwrap();
+    let file = f
+        .snapshot
+        .find("! ==== file /etc/motd ====\nhello")
+        .unwrap();
+    assert!(cmd < file, "{}", f.snapshot);
+
+    // A device without NETCONF says no at once.
+    let nc = Driver::from_yaml("name: x\nnetconf: {}\n", "t").unwrap();
+    let started = std::time::Instant::now();
+    let e = fetch(&target, &nc, &creds("devpw"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        format!("{e:#}"),
+        "NETCONF: the device refused the netconf subsystem: is it enabled?"
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+
+    let d = Driver::from_yaml("name: x\nfiles: [/nope]\n", "t").unwrap();
+    let e = fetch(&target, &d, &creds("devpw"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        format!("{e:#}").contains("/nope: scp: no such file"),
+        "{e:#}"
+    );
+
+    // Telnet cannot copy files.
+    let telnet = Target {
+        port: Some(telnet_server().await),
+        transport: "telnet",
+        ..target
+    };
+    let d = Driver::from_yaml("name: x\nfiles: [/etc/motd]\n", "t").unwrap();
+    let e = fetch(&telnet, &d, &creds("devpw"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert!(format!("{e:#}").contains("needs SSH"), "{e:#}");
+}
+
+#[tokio::test]
+async fn http_api_through_a_jump_host() {
+    let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_port = api.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = api.accept().await {
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                match s.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => req.extend_from_slice(&buf[..n]),
+                }
+            }
+            let _ = s
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nhostname api\n")
+                .await;
+        }
+    });
+    let jump = password_jump(1, ssh_server(fake("jpw", None)).await, "jpw");
+    let pool = JumpPool::new();
+    let d = Driver::from_yaml(
+        "name: api\nhttp:\n  tls: false\n  auth: bearer\n  requests: [{path: /cfg}]\n",
+        "t",
+    )
+    .unwrap();
+    let target = Target {
+        host: "127.0.0.1",
+        port: Some(api_port),
+        transport: "ssh",
+        trusted_host_key: None,
+        private_key: None,
+        via: Some((&pool, &jump)),
+    };
+    let f = fetch(&target, &d, &creds("token"), T, true).await.unwrap();
+    assert_eq!(f.snapshot, "hostname api\n");
+    assert!(f.jump_host_key.is_some());
+}
+
+#[tokio::test]
+async fn netconf_get_config_in_both_framings() {
+    let d = Driver::from_yaml(
+        "name: nc\nnetconf: {}\nsecrets:\n  - pattern: '<encrypted-password>[^<]+</encrypted-password>'\n    replace: '<encrypted-password>&lt;removed&gt;</encrypted-password>'\n",
+        "t",
+    )
+    .unwrap();
+    let want = "<configuration>\n  <system>\n    <host-name>r1</host-name>\n    <root-authentication>\n      <encrypted-password>&lt;removed&gt;</encrypted-password>\n    </root-authentication>\n  </system>\n</configuration>\n";
+    for chunked in [false, true] {
+        let mut srv = fake("devpw", None);
+        srv.netconf_1_1 = chunked;
+        let target = Target {
+            host: "127.0.0.1",
+            port: Some(ssh_server(srv).await),
+            transport: "telnet", // ignored: NETCONF is always SSH
+            trusted_host_key: None,
+            private_key: None,
+            via: None,
+        };
+        let f = fetch(&target, &d, &creds("devpw"), T, true).await.unwrap();
+        assert_eq!(f.snapshot, want, "chunked: {chunked}");
+        assert_eq!(f.transport, "netconf");
+        assert!(f.host_key.unwrap().starts_with("ssh-ed25519 "));
+
+        let e = fetch(&target, &d, &creds("wrong"), T, true)
+            .await
+            .err()
+            .unwrap();
+        assert!(is_auth_failure(&e), "{e:#}");
+    }
+
+    let bad = Driver::from_yaml("name: nc\nnetconf:\n  rpcs: ['<get-schema/>']\n", "t").unwrap();
+    let target = Target {
+        host: "127.0.0.1",
+        port: Some(ssh_server(fake("devpw", None)).await),
+        transport: "ssh",
+        trusted_host_key: None,
+        private_key: None,
+        via: None,
+    };
+    let e = fetch(&target, &bad, &creds("devpw"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(format!("{e:#}"), "NETCONF: unknown operation");
 }

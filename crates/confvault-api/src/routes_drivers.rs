@@ -36,6 +36,7 @@ struct DriverInfo {
     origin: &'static str,
     /// Origin of the definition this one replaces, if it replaces one.
     overrides: Option<&'static str>,
+    /// What it fetches: commands, `file PATH` (SCP) and `GET /path` (HTTP).
     commands: Vec<String>,
     /// Active devices using this driver.
     devices: i64,
@@ -58,6 +59,27 @@ async fn info(s: &AppState, e: &DriverEntry) -> ApiResult<DriverInfo> {
     Ok(info_with(e, &usage, &stored))
 }
 
+/// What a driver fetches, in order.
+fn steps(d: &confvault_core::Driver) -> Vec<String> {
+    let mut v: Vec<String> = d.commands.iter().map(|c| c.cmd.clone()).collect();
+    v.extend(d.files.iter().map(|f| format!("file {f}")));
+    if let Some(h) = &d.http {
+        v.extend(
+            h.requests
+                .iter()
+                .map(|r| format!("{} {}", r.method, r.path)),
+        );
+    }
+    if let Some(n) = &d.netconf {
+        v.extend(
+            n.rpcs
+                .iter()
+                .map(|r| format!("netconf {}", confvault_core::driver::rpc_name(r))),
+        );
+    }
+    v
+}
+
 fn info_with(
     e: &DriverEntry,
     usage: &HashMap<String, i64>,
@@ -70,7 +92,7 @@ fn info_with(
         description: d.description.clone(),
         origin: e.origin.as_str(),
         overrides: e.overrides.as_ref().map(|o| o.origin.as_str()),
-        commands: d.commands.iter().map(|c| c.cmd.clone()).collect(),
+        commands: steps(d),
         devices: usage.get(&d.name).copied().unwrap_or(0),
         updated_at: row.map(|r| r.updated_at),
         updated_by: row.and_then(|r| r.updated_by.clone()),
@@ -238,8 +260,8 @@ async fn validate_driver(p: Principal, Json(b): Json<DriverBody>) -> ApiResult<J
         Ok(d) => Validation {
             ok: true,
             error: None,
-            name: Some(d.name),
-            commands: d.commands.into_iter().map(|c| c.cmd).collect(),
+            name: Some(d.name.clone()),
+            commands: steps(&d),
         },
         Err(e) => Validation {
             ok: false,

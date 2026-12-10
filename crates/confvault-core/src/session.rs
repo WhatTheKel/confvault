@@ -79,6 +79,14 @@ static LOGIN_FAILED: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// One part of a snapshot: a command's output, a file or an HTTP reply.
+#[derive(Debug, Clone)]
+pub struct Part {
+    /// Section header, e.g. `show running-config` or `file /etc/x.conf`.
+    pub title: String,
+    pub text: String,
+}
+
 /// Log in, run the driver's commands and return the cleaned snapshot.
 pub async fn backup<C: Conn>(
     conn: &mut C,
@@ -86,6 +94,18 @@ pub async fn backup<C: Conn>(
     creds: &Credentials,
     opts: &SessionOptions,
 ) -> Result<String, SessionError> {
+    let parts = run_commands(conn, driver, creds, opts).await?;
+    Ok(assemble(driver, &parts, opts.mask_secrets))
+}
+
+/// Log in and run the driver's commands; the saved outputs, each cleaned by
+/// its command's rules.
+pub async fn run_commands<C: Conn>(
+    conn: &mut C,
+    driver: &Driver,
+    creds: &Credentials,
+    opts: &SessionOptions,
+) -> Result<Vec<Part>, SessionError> {
     let mut s = Session {
         conn,
         driver,
@@ -103,7 +123,7 @@ pub async fn backup<C: Conn>(
         s.run(cmd, &prompt).await?;
     }
 
-    let mut snapshot = String::new();
+    let mut parts = Vec::new();
     for c in &driver.commands {
         let mut out = if c.changes_prompt {
             let (out, new_prompt) = s.run_to_any_prompt(&c.cmd).await?;
@@ -118,23 +138,43 @@ pub async fn backup<C: Conn>(
         for rule in &c.cleanup {
             out = rule.apply(&out);
         }
-        snapshot.push_str(&format!("{}==== {} ====\n", driver.comment, c.cmd));
-        snapshot.push_str(out.trim_matches('\n'));
-        snapshot.push_str("\n\n");
+        parts.push(Part {
+            title: c.cmd.clone(),
+            text: out,
+        });
     }
 
     if let Some(exit) = &driver.exit {
         // Best effort: the device may close the session before replying.
         let _ = s.conn.send(format!("{exit}\n").as_bytes()).await;
     }
+    Ok(parts)
+}
 
+/// The stored snapshot from its parts: section headers (none when the
+/// driver has a single file or request), the driver's cleanup rules, and
+/// secrets hidden when `mask_secrets`.
+pub fn assemble(driver: &Driver, parts: &[Part], mask_secrets: bool) -> String {
+    let mut snapshot = String::new();
+    match parts {
+        [only] if driver.commands.is_empty() && driver.parts() == 1 => {
+            snapshot.push_str(&only.text)
+        }
+        _ => {
+            for p in parts {
+                snapshot.push_str(&format!("{}==== {} ====\n", driver.comment, p.title));
+                snapshot.push_str(p.text.trim_matches('\n'));
+                snapshot.push_str("\n\n");
+            }
+        }
+    }
     for rule in &driver.cleanup {
         snapshot = rule.apply(&snapshot);
     }
-    if opts.mask_secrets {
+    if mask_secrets {
         snapshot = crate::secrets::mask(Some(driver), &snapshot);
     }
-    Ok(finish_snapshot(&snapshot))
+    finish_snapshot(&snapshot)
 }
 
 /// The stored form of a snapshot: no trailing spaces or blank lines at the

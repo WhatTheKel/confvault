@@ -1,0 +1,30 @@
+name: arista_eos_eapi
+description: Arista EOS through eAPI (HTTPS; needs "management api http-commands")
+comment: '! '
+http:
+  auth: basic
+  requests:
+    - method: POST
+      path: /command-api
+      body:
+        jsonrpc: '2.0'
+        method: runCmds
+        params:
+          version: 1
+          cmds: [enable, show running-config]
+          format: text
+        id: confvault
+      extract: /result/1/output
+cleanup:
+  - pattern: '^! Time:'
+secrets:
+  - pattern: '^(enable (?:secret|password)(?: \S+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(username \S+ .*\bsecret(?: \S+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:tacacs|radius)-server .*\bkey(?: \d+)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*neighbor \S+ password(?: \d+)?) \S+'
+    replace: '$1 <removed>'

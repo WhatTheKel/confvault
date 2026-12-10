@@ -1,17 +1,20 @@
-//! Fetch one device's snapshot over SSH or Telnet.
+//! Fetch one device's snapshot over SSH, Telnet or HTTP(S).
 
 use crate::TransportError;
 use crate::jump::{JumpHost, JumpPool};
 use crate::{ssh, telnet};
 use anyhow::{Result, bail};
-use confvault_core::{Credentials, Driver, SessionError, SessionOptions, backup};
+use confvault_core::{
+    Credentials, Driver, Part, SessionError, SessionOptions, assemble, backup, run_commands,
+};
 use std::time::Duration;
 
 pub struct Target<'a> {
     pub host: &'a str,
     pub port: Option<u16>,
     pub transport: &'a str,
-    /// Previously trusted SSH host key; `None` trusts whatever is presented.
+    /// Previously trusted SSH host key or TLS certificate fingerprint;
+    /// `None` trusts whatever is presented.
     pub trusted_host_key: Option<&'a str>,
     /// SSH private key to log in with (tried before the password).
     pub private_key: Option<&'a str>,
@@ -28,11 +31,12 @@ impl Target<'_> {
 
 pub struct Fetched {
     pub snapshot: String,
-    /// The SSH host key seen (None for Telnet).
+    /// The SSH host key or TLS certificate fingerprint seen (None for
+    /// Telnet and plain HTTP).
     pub host_key: Option<String>,
     /// The jump host's key, when one was used.
     pub jump_host_key: Option<String>,
-    /// `ssh` or `telnet`: what was used in the end.
+    /// `ssh`, `telnet`, `http`, `https` or `netconf`: what was used in the end.
     pub transport: &'static str,
     /// Why SSH was given up for Telnet (`ssh_telnet` only).
     pub ssh_error: Option<String>,
@@ -58,6 +62,27 @@ pub async fn fetch(
             t.transport,
             confvault_core::TRANSPORTS.join(", ")
         );
+    }
+    if let Some(nc) = &driver.netconf {
+        let (parts, host_key, jump_host_key) =
+            crate::netconf::fetch(t, nc, creds, io_timeout).await?;
+        return Ok(Fetched {
+            snapshot: assemble(driver, &parts, mask_secrets),
+            host_key,
+            jump_host_key,
+            transport: "netconf",
+            ssh_error: None,
+        });
+    }
+    if let Some(http) = &driver.http {
+        let (parts, cert, jump_host_key) = crate::http::fetch(t, http, creds, io_timeout).await?;
+        return Ok(Fetched {
+            snapshot: assemble(driver, &parts, mask_secrets),
+            host_key: cert,
+            jump_host_key,
+            transport: if http.tls { "https" } else { "http" },
+            ssh_error: None,
+        });
     }
     if t.transport == "telnet" {
         return telnet_fetch(t, t.port(), driver, creds, &opts).await;
@@ -108,6 +133,9 @@ async fn telnet_fetch(
     creds: &Credentials,
     opts: &SessionOptions,
 ) -> Result<Fetched> {
+    if !driver.files.is_empty() {
+        bail!("driver {:?} copies files, which needs SSH", driver.name);
+    }
     let (tunnel, jump_host_key) = tunnel(t, port, opts.read_timeout).await?;
     let mut conn = match tunnel {
         Some(s) => telnet::over(Box::new(s)),
@@ -142,7 +170,7 @@ async fn ssh_fetch(
         password: &creds.password,
         private_key: t.private_key,
     };
-    let mut conn = ssh::connect(
+    let client = ssh::connect(
         t.host,
         port,
         tunnel,
@@ -157,16 +185,53 @@ async fn ssh_fetch(
         }
         e => SshFailure::Other(e.into()),
     })?;
-    let host_key = Some(conn.host_key.clone());
-    let res = backup(&mut conn, driver, creds, opts).await;
-    conn.close().await;
+    let host_key = Some(client.host_key.clone());
+    let res = ssh_parts(&client, driver, creds, opts).await;
+    client.close().await;
     Ok(Fetched {
-        snapshot: res.map_err(|e| SshFailure::Other(e.into()))?,
+        snapshot: res.map_err(SshFailure::Other)?,
         host_key,
         jump_host_key,
         transport: "ssh",
         ssh_error: None,
     })
+}
+
+/// Largest file copied.
+const MAX_FILE: u64 = 64 << 20;
+
+/// The driver's files, then its commands (a device may close the whole
+/// connection when the shell exits), stored commands first.
+async fn ssh_parts(
+    client: &ssh::SshClient,
+    driver: &Driver,
+    creds: &Credentials,
+    opts: &SessionOptions,
+) -> Result<String> {
+    let mut files = Vec::new();
+    for path in &driver.files {
+        let data = tokio::time::timeout(
+            opts.read_timeout.max(Duration::from_secs(60)),
+            client.download(path, MAX_FILE),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("{path}: copy timed out"))??;
+        let text =
+            String::from_utf8(data).map_err(|_| anyhow::anyhow!("{path}: not a text file"))?;
+        files.push(Part {
+            title: format!("file {path}"),
+            text,
+        });
+    }
+    let mut parts = Vec::new();
+    if !driver.commands.is_empty() {
+        let mut shell = client.shell().await?;
+        let res = run_commands(&mut shell, driver, creds, opts).await;
+        shell.close().await;
+        parts = res?;
+    }
+    parts.extend(files);
+    Ok(assemble(driver, &parts, opts.mask_secrets))
 }
 
 /// The login was refused (wrong credentials), as opposed to a device that

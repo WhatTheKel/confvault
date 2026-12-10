@@ -1,0 +1,9 @@
+name: pfsense
+description: pfSense firewall (config.xml over SCP; the admin or root account)
+comment: '<!-- '
+files:
+  - /cf/conf/config.xml
+secrets:
+  # Single values and multi-line keys; kept valid XML.
+  - pattern: '<((?:[\w.-]*(?:password|passwd|passphrase|secret|bindpw|psk|community|privatekey|private-key|private_key|shared_key|shared-key|pre-shared-key|bcrypt-hash|sha512-hash|apikey|api-key))|prv|tls|phash|authpwd|privpwd|key)>(?:<!\[CDATA\[[\s\S]*?\]\]>|[^<]+)</([\w.-]+)>'
+    replace: '<$1>&lt;removed&gt;</$2>'

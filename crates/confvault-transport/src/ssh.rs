@@ -84,11 +84,16 @@ static CONFIG: LazyLock<Arc<client::Config>> = LazyLock::new(|| {
     })
 });
 
-pub struct SshConn {
+/// A logged-in SSH connection: open a shell on it, or copy files.
+pub struct SshClient {
     handle: Handle<Client>,
-    channel: Channel<Msg>,
     /// The server's host key in OpenSSH format, to be trusted on first use.
     pub host_key: String,
+}
+
+/// An interactive shell on an [`SshClient`].
+pub struct SshConn {
+    channel: Channel<Msg>,
 }
 
 /// How to log in over SSH.
@@ -103,8 +108,8 @@ pub struct Login<'a> {
 /// channel tunnelled through a jump host.
 pub type Tunnel = russh::ChannelStream<Msg>;
 
-/// Connect, authenticate (private key, then password, then
-/// keyboard-interactive) and open an interactive shell with a PTY.
+/// Connect and authenticate (private key, then password, then
+/// keyboard-interactive).
 ///
 /// `via` runs the session over a tunnel instead of a new TCP connection.
 /// `trusted_host_key` is the key recorded on a previous connection (OpenSSH
@@ -116,19 +121,10 @@ pub async fn connect(
     login: &Login<'_>,
     trusted_host_key: Option<&str>,
     connect_timeout: Duration,
-) -> Result<SshConn, TransportError> {
+) -> Result<SshClient, TransportError> {
     let (handle, host_key) =
         session(host, port, via, login, trusted_host_key, connect_timeout).await?;
-    let channel = handle.channel_open_session().await?;
-    channel
-        .request_pty(false, "vt100", 511, 24, 0, 0, &[])
-        .await?;
-    channel.request_shell(false).await?;
-    Ok(SshConn {
-        handle,
-        channel,
-        host_key,
-    })
+    Ok(SshClient { handle, host_key })
 }
 
 /// An authenticated SSH session and the host key it presented.
@@ -243,13 +239,133 @@ pub fn public_key_of(pem: &str) -> Result<String, TransportError> {
         .map_err(|e| TransportError::Key(e.to_string()))
 }
 
-impl SshConn {
+impl SshClient {
+    /// Open an interactive shell with a PTY.
+    pub async fn shell(&self) -> Result<SshConn, TransportError> {
+        let channel = self.handle.channel_open_session().await?;
+        channel
+            .request_pty(false, "vt100", 511, 24, 0, 0, &[])
+            .await?;
+        channel.request_shell(false).await?;
+        Ok(SshConn { channel })
+    }
+
+    /// Start an SSH subsystem (e.g. `netconf`) and return its byte stream.
+    pub async fn subsystem(&self, name: &str) -> Result<Tunnel, TransportError> {
+        let mut channel = self.handle.channel_open_session().await?;
+        channel.request_subsystem(true, name).await?;
+        accepted(&mut channel, &format!("the {name} subsystem")).await?;
+        Ok(channel.into_stream())
+    }
+
+    /// Copy one file from the device with SCP (the device's `scp -f`), at
+    /// most `max` bytes.
+    pub async fn download(&self, path: &str, max: u64) -> Result<Vec<u8>, TransportError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let err = |m: String| TransportError::File(format!("{path}: {m}"));
+        let mut channel = self.handle.channel_open_session().await?;
+        // Paths with quotes or line breaks are refused when drivers load.
+        channel.exec(true, format!("scp -f '{path}'")).await?;
+        accepted(&mut channel, "SCP")
+            .await
+            .map_err(|e| err(e.to_string()))?;
+        let mut s = channel.into_stream();
+        s.write_all(&[0]).await?;
+        let header = loop {
+            let line = read_line(&mut s).await?;
+            match line.first() {
+                // Times (`T...`), only sent with -p; acknowledge and go on.
+                Some(b'T') => s.write_all(&[0]).await?,
+                Some(b'C') => break line,
+                Some(1 | 2) => return Err(err(String::from_utf8_lossy(&line[1..]).trim().into())),
+                Some(b'D') => return Err(err("is a directory".into())),
+                None => {
+                    return Err(err(
+                        "the device sent nothing: is SCP enabled, and is the path right?".into(),
+                    ));
+                }
+                Some(_) => {
+                    return Err(err(format!(
+                        "unexpected SCP reply {:?}",
+                        String::from_utf8_lossy(&line)
+                            .chars()
+                            .take(80)
+                            .collect::<String>()
+                    )));
+                }
+            }
+        };
+        // C<mode> <size> <name>
+        let header = String::from_utf8_lossy(&header[1..]).into_owned();
+        let size: u64 = header
+            .split(' ')
+            .nth(1)
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| err(format!("bad SCP header {header:?}")))?;
+        if size > max {
+            return Err(err(format!("{size} bytes, more than the {max} allowed")));
+        }
+        s.write_all(&[0]).await?;
+        let mut data = vec![0; size as usize];
+        s.read_exact(&mut data).await?;
+        let mut status = [0u8; 1];
+        s.read_exact(&mut status).await?;
+        if status[0] != 0 {
+            return Err(err(String::from_utf8_lossy(&read_line(&mut s).await?)
+                .trim()
+                .into()));
+        }
+        let _ = s.write_all(&[0]).await;
+        let _ = s.shutdown().await;
+        Ok(data)
+    }
+
     pub async fn close(self) {
-        let _ = self.channel.close().await;
         let _ = self
             .handle
             .disconnect(Disconnect::ByApplication, "", "en")
             .await;
+    }
+}
+
+/// Wait for the answer to a request sent with `want_reply`.
+async fn accepted(channel: &mut Channel<Msg>, what: &str) -> Result<(), TransportError> {
+    loop {
+        match channel.wait().await {
+            Some(ChannelMsg::Success) => return Ok(()),
+            Some(ChannelMsg::Failure) => {
+                return Err(TransportError::File(format!(
+                    "the device refused {what}: is it enabled?"
+                )));
+            }
+            Some(ChannelMsg::Eof | ChannelMsg::Close) | None => {
+                return Err(TransportError::File(format!(
+                    "the device closed the channel for {what}"
+                )));
+            }
+            Some(_) => continue,
+        }
+    }
+}
+
+/// One `\n`-terminated line (without it), empty at end of stream; at most
+/// 4 KiB.
+async fn read_line(s: &mut Tunnel) -> Result<Vec<u8>, TransportError> {
+    use tokio::io::AsyncReadExt;
+    let mut line = Vec::new();
+    let mut b = [0u8; 1];
+    while line.len() < 4096 {
+        if s.read(&mut b).await? == 0 || b[0] == b'\n' {
+            break;
+        }
+        line.push(b[0]);
+    }
+    Ok(line)
+}
+
+impl SshConn {
+    pub async fn close(self) {
+        let _ = self.channel.close().await;
     }
 }
 

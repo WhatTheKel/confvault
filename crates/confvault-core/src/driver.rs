@@ -39,7 +39,9 @@ struct DriverSpec {
     #[serde(default)]
     description: String,
     /// Regex matching the device prompt (the last, unterminated line).
-    prompt: String,
+    /// Needed when there are commands.
+    #[serde(default)]
+    prompt: Option<String>,
     /// Prefix for the section headers Confvault inserts between commands.
     #[serde(default = "default_comment")]
     comment: String,
@@ -54,7 +56,17 @@ struct DriverSpec {
     /// Commands run first to set up the session; their output is discarded.
     #[serde(default)]
     pre_commands: Vec<String>,
+    #[serde(default)]
     commands: Vec<CommandSpec>,
+    /// Files copied over SSH (SCP), after the commands.
+    #[serde(default)]
+    files: Vec<String>,
+    /// Back up through the device's HTTP(S) API instead of its CLI.
+    #[serde(default)]
+    http: Option<HttpSpec>,
+    /// Back up with NETCONF (RFC 6241) over SSH instead of the CLI.
+    #[serde(default)]
+    netconf: Option<NetconfSpec>,
     /// Cleanup rules applied to the whole snapshot.
     #[serde(default)]
     cleanup: Vec<RuleSpec>,
@@ -67,6 +79,73 @@ struct DriverSpec {
 
 fn default_comment() -> String {
     "! ".into()
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetconfSpec {
+    /// The operations sent, each the content of one `<rpc>`.
+    #[serde(default = "default_rpcs")]
+    rpcs: Vec<String>,
+}
+
+fn default_rpcs() -> Vec<String> {
+    vec!["<get-config><source><running/></source></get-config>".into()]
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HttpSpec {
+    /// `false` for plain HTTP. HTTPS certificates are trusted on first use
+    /// and pinned, like SSH host keys.
+    #[serde(default = "default_true")]
+    tls: bool,
+    /// `basic`, `bearer` or `header`.
+    auth: AuthKind,
+    /// The header that carries the API key, with `auth: header`.
+    #[serde(default)]
+    header: Option<String>,
+    requests: Vec<HttpRequestSpec>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuthKind {
+    Basic,
+    Bearer,
+    Header,
+}
+
+/// How the credential set is sent with each request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HttpAuth {
+    /// `Authorization: Basic` with the username and password.
+    Basic,
+    /// `Authorization: Bearer <password>`: the password holds an API token.
+    Bearer,
+    /// The password (an API key) in this header.
+    Header(String),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HttpRequestSpec {
+    #[serde(default = "default_get")]
+    method: String,
+    /// Path and query, starting with `/`.
+    path: String,
+    /// JSON request body (sent with `Content-Type: application/json`).
+    #[serde(default)]
+    body: Option<serde_json::Value>,
+    /// JSON pointer (RFC 6901) to the part of a JSON reply to keep, e.g.
+    /// `/result/1/output`. A string is kept as text, anything else as
+    /// indented JSON.
+    #[serde(default)]
+    extract: Option<String>,
+}
+
+fn default_get() -> String {
+    "GET".into()
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +268,27 @@ pub struct Command {
 }
 
 #[derive(Debug)]
+pub struct Netconf {
+    /// Each the content of one `<rpc>`, e.g. `<get-config>...</get-config>`.
+    pub rpcs: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Http {
+    pub tls: bool,
+    pub auth: HttpAuth,
+    pub requests: Vec<HttpRequest>,
+}
+
+#[derive(Debug)]
+pub struct HttpRequest {
+    pub method: String,
+    pub path: String,
+    pub body: Option<String>,
+    pub extract: Option<String>,
+}
+
+#[derive(Debug)]
 pub struct Driver {
     pub name: String,
     pub description: String,
@@ -199,9 +299,28 @@ pub struct Driver {
     pub login_answers: Vec<Answer>,
     pub pre_commands: Vec<String>,
     pub commands: Vec<Command>,
+    /// Files copied over SSH after the commands.
+    pub files: Vec<String>,
+    /// Set for drivers that use the device's HTTP(S) API (no commands or
+    /// files then).
+    pub http: Option<Http>,
+    /// Set for drivers that use NETCONF (no commands, files or http then).
+    pub netconf: Option<Netconf>,
     pub cleanup: Vec<Rule>,
     pub secrets: Vec<Rule>,
     pub exit: Option<String>,
+}
+
+impl Driver {
+    /// How many parts a snapshot has (saved commands, files, requests). A
+    /// snapshot of a single file or request is stored as it is, without a
+    /// section header.
+    pub fn parts(&self) -> usize {
+        self.commands.iter().filter(|c| c.save).count()
+            + self.files.len()
+            + self.http.as_ref().map_or(0, |h| h.requests.len())
+            + self.netconf.as_ref().map_or(0, |n| n.rpcs.len())
+    }
 }
 
 impl Driver {
@@ -223,9 +342,101 @@ impl Driver {
         {
             return Err(invalid("name must be non-empty and use only [A-Za-z0-9_-]"));
         }
-        if spec.commands.is_empty() {
-            return Err(invalid("commands must not be empty"));
+        let cli = !(spec.commands.is_empty() && spec.files.is_empty());
+        match (cli, spec.http.is_some(), spec.netconf.is_some()) {
+            (false, false, false) => return Err(invalid("give commands, files, http or netconf")),
+            (true, false, false) | (false, true, false) | (false, false, true) => {}
+            _ => {
+                return Err(invalid("use one of: commands and files, http, or netconf"));
+            }
         }
+        let netconf = match spec.netconf {
+            None => None,
+            Some(n) => {
+                if n.rpcs.is_empty() {
+                    return Err(invalid("netconf.rpcs must not be empty"));
+                }
+                for (i, r) in n.rpcs.iter().enumerate() {
+                    let r = r.trim();
+                    if !r.starts_with('<') || r.contains("]]>]]>") {
+                        return Err(invalid(&format!(
+                            "netconf.rpcs[{i}] must be an XML operation like <get-config>...</get-config>"
+                        )));
+                    }
+                }
+                Some(Netconf {
+                    rpcs: n.rpcs.into_iter().map(|r| r.trim().to_string()).collect(),
+                })
+            }
+        };
+        if !spec.commands.is_empty() && spec.prompt.is_none() {
+            return Err(invalid("prompt is required with commands"));
+        }
+        for f in &spec.files {
+            // Sent to the device's SCP server inside single quotes.
+            if f.is_empty() || f.contains(['\'', '\n', '\r', '\0']) {
+                return Err(invalid(&format!("files: unsupported path {f:?}")));
+            }
+        }
+        let http = match spec.http {
+            None => None,
+            Some(h) => {
+                if h.requests.is_empty() {
+                    return Err(invalid("http.requests must not be empty"));
+                }
+                let auth = match (h.auth, h.header) {
+                    (AuthKind::Basic, None) => HttpAuth::Basic,
+                    (AuthKind::Bearer, None) => HttpAuth::Bearer,
+                    (AuthKind::Header, Some(name))
+                        if !name.is_empty()
+                            && name
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+                    {
+                        HttpAuth::Header(name)
+                    }
+                    (AuthKind::Header, _) => {
+                        return Err(invalid("http.header must name the header for the API key"));
+                    }
+                    (_, Some(_)) => return Err(invalid("http.header goes with auth: header")),
+                };
+                let mut requests = Vec::new();
+                for (i, r) in h.requests.into_iter().enumerate() {
+                    let method = r.method.to_ascii_uppercase();
+                    if !matches!(method.as_str(), "GET" | "POST") {
+                        return Err(invalid(&format!(
+                            "http.requests[{i}].method must be GET or POST"
+                        )));
+                    }
+                    if !r.path.starts_with('/')
+                        || r.path.chars().any(|c| c.is_control() || c == ' ')
+                    {
+                        return Err(invalid(&format!(
+                            "http.requests[{i}].path must start with / and have no spaces"
+                        )));
+                    }
+                    if let Some(p) = &r.extract
+                        && !p.is_empty()
+                        && !p.starts_with('/')
+                    {
+                        return Err(invalid(&format!(
+                            "http.requests[{i}].extract must be a JSON pointer like /result/0"
+                        )));
+                    }
+                    requests.push(HttpRequest {
+                        method,
+                        path: r.path,
+                        body: r.body.map(|b| b.to_string()),
+                        extract: r.extract,
+                    });
+                }
+                Some(Http {
+                    tls: h.tls,
+                    auth,
+                    requests,
+                })
+            }
+        };
 
         let re = |field: &str, pattern: &str| {
             RegexBuilder::new(pattern)
@@ -275,7 +486,7 @@ impl Driver {
                 }),
             })
             .collect::<Result<Vec<_>, DriverError>>()?;
-        if !commands.iter().any(|c| c.save) {
+        if !commands.is_empty() && !commands.iter().any(|c| c.save) && spec.files.is_empty() {
             return Err(invalid("at least one command must have save: true"));
         }
         let login_answers = spec
@@ -291,7 +502,8 @@ impl Driver {
             .collect::<Result<Vec<_>, DriverError>>()?;
 
         Ok(Driver {
-            prompt: re("prompt", &spec.prompt)?,
+            // Without commands no shell is opened: a prompt that never matches.
+            prompt: re("prompt", spec.prompt.as_deref().unwrap_or(r"[^\s\S]"))?,
             pager: spec
                 .pager
                 .map(|p| {
@@ -319,9 +531,21 @@ impl Driver {
             login_answers,
             pre_commands: spec.pre_commands,
             commands,
+            files: spec.files,
+            http,
+            netconf,
             exit: spec.exit,
         })
     }
+}
+
+/// The operation an RPC body runs: `get-config` for `<get-config>...`.
+pub fn rpc_name(rpc: &str) -> &str {
+    let name = rpc.trim_start().trim_start_matches('<');
+    let end = name
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(name.len());
+    &name[..end]
 }
 
 // ---------- Registry ----------
@@ -387,6 +611,17 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../drivers/siemens_ruggedcom_rox.yaml"),
     ),
     ("opengear.yaml", include_str!("../drivers/opengear.yaml")),
+    ("pfsense.yaml", include_str!("../drivers/pfsense.yaml")),
+    ("opnsense.yaml", include_str!("../drivers/opnsense.yaml")),
+    (
+        "arista_eos_eapi.yaml",
+        include_str!("../drivers/arista_eos_eapi.yaml"),
+    ),
+    (
+        "paloalto_panos_api.yaml",
+        include_str!("../drivers/paloalto_panos_api.yaml"),
+    ),
+    ("netconf.yaml", include_str!("../drivers/netconf.yaml")),
 ];
 
 /// Where a driver definition came from.

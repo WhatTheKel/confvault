@@ -134,7 +134,7 @@ export function DeviceDetail() {
                 {d.host}
                 {d.port ? `:${d.port}` : ""}
               </Mono>{" "}
-              over {transportLabel(d.transport)}, driver {d.driver}, group {d.device_group}
+              over {transportLabel(["http", "https", "netconf"].includes(d.last_transport ?? "") ? d.last_transport! : d.transport)}, driver {d.driver}, group {d.device_group}
               {d.last_credential && d.last_credential !== (d.credential ?? "default") && <>. Last login with set {d.last_credential}</>}
               {d.transport === "ssh_telnet" && d.last_transport === "telnet" && <>. Last backup used Telnet: SSH could not be reached</>}
             </p>
@@ -169,7 +169,7 @@ export function DeviceDetail() {
                       </Menu.Item>
                     )}
                     <Menu.Item className={item} disabled={!d.host_key} onSelect={() => setConfirm("hostkey")}>
-                      Forget SSH host key
+                      Forget host key
                     </Menu.Item>
                     <Menu.Separator className="my-1 h-px bg-line" />
                     <Menu.Item
@@ -228,7 +228,10 @@ export function DeviceDetail() {
               ["Interval", d.interval_secs ? every(d.interval_secs) : "worker default"],
               ["Credential set", d.credential ?? "default"],
               ["Managed by", synced ? `${d.source} (id ${d.source_ref ?? "?"})` : "Confvault"],
-              ["SSH host key", d.host_key ? <Mono className="text-muted">{d.host_key.split(" ")[0]} {d.host_key.split(" ")[1]?.slice(-16)}</Mono> : "not pinned yet"],
+              [
+                d.host_key?.startsWith("tls-sha256:") ? "TLS certificate" : "SSH host key",
+                d.host_key ? <Mono className="text-muted">{keyLabel(d.host_key)}</Mono> : "not pinned yet",
+              ],
               ["Versions stored", versions.data ? num(versions.data.length) : "n/a"],
             ]}
           />
@@ -260,7 +263,7 @@ export function DeviceDetail() {
           <Confirm
             open={confirm === "hostkey"}
             onOpenChange={(o) => !o && setConfirm(null)}
-            title="Forget the SSH host key?"
+            title={d.host_key?.startsWith("tls-sha256:") ? "Forget the TLS certificate?" : "Forget the SSH host key?"}
             confirmLabel="Forget host key"
             onConfirm={async () => {
               await call(api.POST("/devices/{hostname}/reset-host-key", { params: { path: { hostname } } }));
@@ -269,7 +272,7 @@ export function DeviceDetail() {
             }}
           >
             <p>
-              Do this only when you know the device's key changed legitimately (replacement hardware, reinstalled OS). The
+              Do this only when you know the device's key changed legitimately (replacement hardware, reinstalled OS, renewed certificate). The
               next connection trusts whatever key the device presents.
             </p>
           </Confirm>
@@ -617,5 +620,12 @@ function ChangesView({
 export type { Device };
 
 function transportLabel(t: string): string {
-  return t === "ssh_telnet" ? "SSH, then Telnet" : t.toUpperCase();
+  return t === "ssh_telnet" ? "SSH, then Telnet" : t === "netconf" ? "NETCONF" : t.toUpperCase();
+}
+
+/** A pinned key, short: the type and the end of the key or fingerprint. */
+function keyLabel(k: string): string {
+  if (k.startsWith("tls-sha256:")) return `SHA-256 ...${k.slice(-16)}`;
+  const [type, key] = k.split(" ");
+  return `${type} ${key?.slice(-16) ?? ""}`;
 }

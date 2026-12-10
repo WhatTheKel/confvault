@@ -3961,7 +3961,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "What it fetches: commands, `file PATH` (SCP) and `GET /path` (HTTP)."
           },
           "description": {
             "type": "string"

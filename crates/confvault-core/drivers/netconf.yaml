@@ -1,0 +1,10 @@
+name: netconf
+description: Any device with NETCONF (running configuration over SSH, port 830 unless set)
+comment: '<!-- '
+netconf:
+  rpcs:
+    - <get-config><source><running/></source></get-config>
+secrets:
+  # Leaf values and multi-line keys (Junos encrypted-password, IOS-XE secret ...); kept valid XML.
+  - pattern: '<((?:[\w.-]*(?:password|passwd|passphrase|secret|bindpw|psk|community|privatekey|private-key|private_key|shared_key|shared-key|pre-shared-key|bcrypt-hash|sha512-hash|apikey|api-key))|prv|tls|phash|authpwd|privpwd|key)>(?:<!\[CDATA\[[\s\S]*?\]\]>|[^<]+)</([\w.-]+)>'
+    replace: '<$1>&lt;removed&gt;</$2>'

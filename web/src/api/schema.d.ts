@@ -1550,6 +1550,7 @@ export interface components {
             yaml: string;
         };
         DriverInfo: {
+            /** @description What it fetches: commands, `file PATH` (SCP) and `GET /path` (HTTP). */
             commands: string[];
             description: string;
             /**

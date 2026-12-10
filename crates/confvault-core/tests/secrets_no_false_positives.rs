@@ -58,6 +58,54 @@ fn masking_leaves_password_settings_alone_and_hides_values() {
         ),
         ("arista_eos", "management api http-commands", false),
         (
+            "pfsense",
+            "\t\t\t<bcrypt-hash>$2y$10$abc</bcrypt-hash>",
+            true,
+        ),
+        (
+            "pfsense",
+            "\t\t<prv>LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0t</prv>",
+            true,
+        ),
+        ("pfsense", "\t\t<password>s3cret</password>", true),
+        ("pfsense", "\t\t<passwordenc>off</passwordenc>", false),
+        ("pfsense", "\t\t<keylength>2048</keylength>", false),
+        (
+            "pfsense",
+            "\t\t<descr><![CDATA[password policy]]></descr>",
+            false,
+        ),
+        (
+            "pfsense",
+            "\t\t<authorizedkeys>c3NoLWVkMjU1MTk=</authorizedkeys>",
+            false,
+        ),
+        ("opnsense", "<pre-shared-key>abc123</pre-shared-key>", true),
+        (
+            "opnsense",
+            "<ldap_bindpw><![CDATA[p<a>ss]]></ldap_bindpw>",
+            true,
+        ),
+        ("paloalto_panos_api", "<phash>$5$abc</phash>", true),
+        ("paloalto_panos_api", "<key>-AQ==abc=</key>", true),
+        (
+            "paloalto_panos_api",
+            "<password-complexity><enabled>yes</enabled></password-complexity>",
+            false,
+        ),
+        ("arista_eos_eapi", "snmp-server community public ro", true),
+        (
+            "netconf",
+            "      <encrypted-password>$6$abc</encrypted-password>",
+            true,
+        ),
+        (
+            "netconf",
+            "<secret><type>9</type><secret>$9$abc</secret></secret>",
+            true,
+        ),
+        ("netconf", "    <host-name>r1</host-name>", false),
+        (
             "mikrotik_routeros",
             "/user group add name=read policy=local,telnet,ssh,read,password",
             false,
@@ -169,4 +217,21 @@ fn new_drivers_hide_secrets_but_keep_settings() {
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// The XML drivers keep their output valid XML: exactly this text.
+#[test]
+fn xml_drivers_replace_with_an_escaped_marker() {
+    let d = Drivers::builtin().unwrap();
+    for name in ["pfsense", "opnsense", "paloalto_panos_api", "netconf"] {
+        let driver = d.get(name).unwrap();
+        let out = secrets::mask(
+            Some(&driver),
+            "<a>\n  <password>s3cret</password>\n  <x><![CDATA[keep]]></x>\n</a>\n",
+        );
+        assert_eq!(
+            out, "<a>\n  <password>&lt;removed&gt;</password>\n  <x><![CDATA[keep]]></x>\n</a>\n",
+            "{name}"
+        );
+    }
 }
