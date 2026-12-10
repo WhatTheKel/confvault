@@ -168,8 +168,8 @@ export function Login() {
         </div>
 
         {/* A real capture of the Changes view (demo data), bleeding off the bottom right. */}
-        <div className="relative mt-12 min-h-[260px] flex-1">
-          <div className="animate-rise absolute top-0 -right-12 left-14 min-w-[940px] overflow-hidden rounded-tl-xl border-t border-l border-line-strong shadow-panel [animation-delay:120ms] [animation-fill-mode:both]">
+        <div className="relative mt-12 min-h-[120px] flex-1">
+          <div className="animate-rise absolute top-0 -right-12 left-14 min-w-[940px] overflow-hidden rounded-tl-xl border-t border-l border-line-strong shadow-panel [--rise-delay:120ms]">
             <img src={diffLight} width={940} height={649} loading="lazy" alt={DIFF_ALT} className="block dark:hidden h-auto w-full" />
             <img src={diffDark} width={940} height={649} loading="lazy" alt={DIFF_ALT} className="hidden dark:block h-auto w-full" />
           </div>

@@ -136,6 +136,7 @@ body {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
+/* Set --rise-delay to stagger; the shorthand would override a separate animation-delay. */
 .animate-rise {
-  animation: cv-rise 420ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: cv-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) var(--rise-delay, 0ms) both;
 }
