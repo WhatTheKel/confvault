@@ -392,8 +392,10 @@ way to Confvault without a reverse proxy:
 | `--tls-pq prefer\|require` (`CONFVAULT_TLS_PQ`) | `prefer` (default): `X25519MLKEM768` first, then X25519 and NIST curves; TLS 1.3 and 1.2. `require`: TLS 1.3 with `X25519MLKEM768` only. Clients without it are refused |
 
 With TLS on, responses carry `Strict-Transport-Security` and session cookies
-are `Secure`. HTTP/2 is supported. The Account page shows how the browser's
-own connection is protected. `GET /api/v1/connection` returns the same:
+are `Secure`. HTTP/2 is supported. The sign-in page and the Account page show
+how the browser's own connection is protected. Opened over plain HTTP from
+another machine, the sign-in page warns that the password would travel
+unencrypted. `GET /api/v1/connection` returns the same details:
 protocol, key exchange and whether it is post-quantum. Current Chrome, Edge
 and Firefox negotiate `X25519MLKEM768`; Chromium 148 did so in testing.
 

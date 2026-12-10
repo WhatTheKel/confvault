@@ -95,7 +95,7 @@ docker compose up -d
 
 **4. Log in**
 
-Open `http://<server>:8080` and sign in as `admin`.
+Open `http://<server>:8080` and sign in as `admin`. Over plain HTTP from another machine, the sign-in page warns that passwords travel unencrypted: turn on [HTTPS](docs/reference.md#built-in-https) before real use.
 
 **5. Add your devices**
 
