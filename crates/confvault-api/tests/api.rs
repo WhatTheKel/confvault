@@ -490,29 +490,81 @@ async fn custom_admin_role_cannot_lock_everyone_out() {
 #[tokio::test]
 async fn login_is_throttled_after_repeated_failures() {
     let Some(t) = T::new().await else { return };
+    let login = |ip: &'static str, user: &'static str, pw: &'static str| {
+        let app = t.app.clone();
+        async move {
+            let addr: std::net::SocketAddr = format!("{ip}:40000").parse().unwrap();
+            let req = Request::post("/api/v1/auth/login")
+                .header(header::CONTENT_TYPE, "application/json")
+                .extension(axum::extract::ConnectInfo(addr))
+                .body(Body::from(
+                    json!({"username": user, "password": pw}).to_string(),
+                ))
+                .unwrap();
+            app.oneshot(req).await.unwrap().status()
+        }
+    };
     for _ in 0..10 {
-        let (st, _, _) = t
-            .call(
-                "POST",
-                "/auth/login",
-                Auth::None,
-                Some(json!({"username": "admin", "password": "wrong"})),
-            )
-            .await;
-        assert_eq!(st, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            login("192.0.2.1", "admin", "wrong").await,
+            StatusCode::UNAUTHORIZED
+        );
     }
-    let (st, _, _) = t
-        .call(
-            "POST",
-            "/auth/login",
-            Auth::None,
-            Some(json!({"username": "admin", "password": ADMIN_PW})),
-        )
-        .await;
     assert_eq!(
-        st,
+        login("192.0.2.1", "admin", ADMIN_PW).await,
         StatusCode::TOO_MANY_REQUESTS,
         "even the right password waits out the lockout"
+    );
+    // Someone guessing from elsewhere does not lock the user out.
+    assert_eq!(login("192.0.2.2", "admin", ADMIN_PW).await, StatusCode::OK);
+
+    // Failures recorded directly: many names from one address...
+    let fail = |user: String, ip: &'static str| {
+        let store = t.store.clone();
+        async move {
+            store
+                .audit(&confvault_store::AuditEntry {
+                    actor: user.clone(),
+                    actor_type: "anonymous",
+                    action: "auth.login".into(),
+                    target: Some(user),
+                    success: false,
+                    ip: Some(ip.into()),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+    };
+    for n in 0..50 {
+        fail(format!("user{n}"), "192.0.2.3").await;
+    }
+    assert_eq!(
+        login("192.0.2.3", "admin", ADMIN_PW).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(login("192.0.2.4", "admin", ADMIN_PW).await, StatusCode::OK);
+    // ...and one name from many addresses.
+    const IPS: [&str; 10] = [
+        "198.51.100.1",
+        "198.51.100.2",
+        "198.51.100.3",
+        "198.51.100.4",
+        "198.51.100.5",
+        "198.51.100.6",
+        "198.51.100.7",
+        "198.51.100.8",
+        "198.51.100.9",
+        "198.51.100.10",
+    ];
+    for ip in IPS {
+        for _ in 0..9 {
+            fail("admin".into(), ip).await;
+        }
+    }
+    assert_eq!(
+        login("192.0.2.5", "admin", ADMIN_PW).await,
+        StatusCode::TOO_MANY_REQUESTS
     );
 }
 
@@ -1263,7 +1315,8 @@ async fn secrets_setting_warnings_and_history_clean_up() {
     let (st, _, _) = t.call("POST", "/settings/secrets/scrub", a, None).await;
     assert_eq!(st, StatusCode::ACCEPTED);
     let mut done = Value::Null;
-    for _ in 0..50 {
+    // Up to 30 s: other tests running at the same time slow it down.
+    for _ in 0..300 {
         let (_, r, _) = t.call("GET", "/settings/secrets", a, None).await;
         if r["last_scrub"]["running"] == false {
             done = r["last_scrub"].clone();

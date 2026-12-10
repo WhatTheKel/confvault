@@ -286,8 +286,12 @@ fields, the permission it needs, and a copy-as-curl button. Each endpoint's desc
   `POST /api-keys`. The key is shown once, stored only as a hash, can be
   narrowed to some permissions and given an expiry, and never exceeds its
   owner's current rights.
-- After 10 failed password logins for a username within 15 minutes, further
-  attempts are refused for the rest of the window.
+- Failed password logins are throttled over 15 minutes: after 10 for a
+  username from one address, 50 from one address for any usernames, or 100
+  for a username from any addresses, further attempts are refused for the
+  rest of the window. Someone guessing from elsewhere therefore cannot lock
+  a user out. Behind a reverse proxy, set `CONFVAULT_TRUST_PROXY=true` so
+  the client's address is used, not the proxy's.
 
 **Roles and permissions**
 
@@ -1044,7 +1048,6 @@ holds an API key).
 - Single OIDC provider per installation.
 - Config search covers each device's newest version only, not older history, and not retired devices.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
-- Login throttling is per username, so repeated wrong passwords can lock a user out for 15 minutes. SSO logins are not affected.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
 - `confvault drivers` and the one-off `run` mode see only built-in and file drivers, not those saved in the database.
 - `fortinet_fortios` is for FortiGates without VDOMs; use `fortinet_fortios_vdom` for multi-VDOM ones. The Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.

@@ -79,14 +79,54 @@ impl Store {
         .await?)
     }
 
-    /// Failed password logins for `username` since `since` (for throttling).
-    pub async fn login_failures_since(&self, username: &str, since: DateTime<Utc>) -> Result<i64> {
-        Ok(sqlx::query_scalar(
-            "SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success AND target = $1 AND at > $2",
-        )
-        .bind(username)
-        .bind(since)
-        .fetch_one(&self.pool)
-        .await?)
+    /// Failed password logins since `since`, for throttling: for `username`
+    /// from `ip`, from `ip` for any user, and for `username` from anywhere.
+    /// An unknown address counts as one address.
+    pub async fn login_failures_since(
+        &self,
+        username: &str,
+        ip: Option<&str>,
+        since: DateTime<Utc>,
+    ) -> Result<LoginFailures> {
+        // Three counts, each answered from an index on failed logins:
+        // (target, at) and (ip, at). "ip IS NULL" for an unknown address,
+        // as "ip = NULL" would match nothing.
+        const BOTH: &str = "SELECT
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND target = $1 AND ip = $2 AND at > $3),
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND ip = $2 AND at > $3),
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND target = $1 AND at > $3)";
+        const NO_IP: &str = "SELECT
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND target = $1 AND ip IS NULL AND $2::text IS NULL AND at > $3),
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND ip IS NULL AND at > $3),
+            (SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND NOT success
+                AND target = $1 AND at > $3)";
+        let (pair, from_ip, user): (i64, i64, i64) =
+            sqlx::query_as(if ip.is_some() { BOTH } else { NO_IP })
+                .bind(username)
+                .bind(ip)
+                .bind(since)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(LoginFailures {
+            pair,
+            from_ip,
+            user,
+        })
     }
+}
+
+/// Counts of recent failed logins (see [`Store::login_failures_since`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoginFailures {
+    /// This username from this address.
+    pub pair: i64,
+    /// Any username from this address.
+    pub from_ip: i64,
+    /// This username from any address.
+    pub user: i64,
 }

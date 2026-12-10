@@ -66,7 +66,12 @@ pub struct Me {
 }
 
 /// Failed logins allowed per username within the window.
+/// Failed logins allowed in the window: for one username from one address,
 const MAX_FAILURES: i64 = 10;
+/// from one address for any usernames,
+const MAX_FAILURES_PER_IP: i64 = 50;
+/// and for one username from any addresses.
+const MAX_FAILURES_PER_USER: i64 = 100;
 const FAILURE_WINDOW_MIN: i64 = 15;
 
 /// Start a browser session for the user, returning the cookie jar to send.
@@ -105,7 +110,15 @@ async fn login(
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<(CookieJar, Json<Me>)> {
     let since = chrono::Utc::now() - chrono::Duration::minutes(FAILURE_WINDOW_MIN);
-    if s.store.login_failures_since(&req.username, since).await? >= MAX_FAILURES {
+    let f = s
+        .store
+        .login_failures_since(&req.username, client.ip.as_deref(), since)
+        .await?;
+    // Per username and address first, so someone guessing from elsewhere
+    // cannot lock a user out; the wider limits stop spraying many names
+    // from one address and guessing one name from many.
+    if f.pair >= MAX_FAILURES || f.from_ip >= MAX_FAILURES_PER_IP || f.user >= MAX_FAILURES_PER_USER
+    {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
             "too many failed logins; try again later",
