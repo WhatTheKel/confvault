@@ -1,0 +1,31 @@
+name: cisco_sb
+description: Cisco Business and Small Business switches (CBS250/350, SG300/350/550)
+prompt: '^[\w.@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+# The switch may ask "User Name:" and "Password:" after SSH: answered with
+# the device's login.
+pager:
+  pattern: 'More: <space>,\s+Quit: q'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - terminal datadump
+commands:
+  - show version
+  - show running-config
+secrets:
+  - pattern: '^(username \S+ password(?: encrypted)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(enable password(?: level \d+)?(?: encrypted)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:encrypted )?(?:radius|tacacs)-server .*?\bkey) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:encrypted )?snmp-server user .*?\bauth-(?:md5|sha)) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:password|key)(?: encrypted)?) \S+$'
+    replace: '$1 <removed>'
+exit: exit

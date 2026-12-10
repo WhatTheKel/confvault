@@ -1,0 +1,34 @@
+name: ruckus_icx
+description: Ruckus (Brocade) ICX switches, FastIron
+# "SSH@ICX7150-48P Router#": the default hostname contains a space.
+prompt: '^(?:SSH@|telnet@)?[\w .@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+pager:
+  pattern: '--More--, next page'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - skip-page-display
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '(?i)uptime is '
+      - pattern: '^\s*The system started at '
+      - pattern: '^\s*The system : started='
+  - cmd: show running-config
+    cleanup:
+      - pattern: '^Current configuration:'
+secrets:
+  - pattern: '^(enable (?:super-user|port-config|read-only)-password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(username \S+ password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:radius|tacacs)-server (?:host \S+ .*?)?key(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*neighbor \S+ password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+exit: exit

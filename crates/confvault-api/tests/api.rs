@@ -673,7 +673,7 @@ async fn inventory_source_lifecycle() {
     let admin = t.login("admin", ADMIN_PW).await;
     let file = format!("cv-api-src-{}.csv", std::process::id());
     let path = std::env::temp_dir().join(&file);
-    std::fs::write(&path, "hostname,host,platform,group\nnb-sw1,10.0.0.1,ios,dc1\nnb-sw2,10.0.0.2,junos,dc1\nnb-fw1,10.0.0.3,vyos,dc1\n").unwrap();
+    std::fs::write(&path, "hostname,host,platform,group\nnb-sw1,10.0.0.1,ios,dc1\nnb-sw2,10.0.0.2,junos,dc1\nnb-fw1,10.0.0.3,acme_os,dc1\n").unwrap();
 
     // Validation: unknown setting, path escape.
     let (st, body, _) = t

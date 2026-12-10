@@ -393,8 +393,8 @@ mod tests {
             Ok("arista_eos".into())
         );
         assert_eq!(
-            common.driver_for(&drivers, Some("vyos")),
-            Err(Some("vyos".into()))
+            common.driver_for(&drivers, Some("acme_os")),
+            Err(Some("acme_os".into()))
         );
         assert_eq!(common.driver_for(&drivers, None), Err(None));
 
@@ -412,15 +412,15 @@ mod tests {
                 raw(Some("ok"), Some("10.0.0.1"), Some("ios")),
                 raw(None, Some("10.0.0.2"), Some("ios")),
                 raw(Some("noip"), None, Some("ios")),
-                raw(Some("pa"), Some("10.0.0.3"), Some("vyos")),
-                raw(Some("pa2"), Some("10.0.0.4"), Some("vyos")),
+                raw(Some("pa"), Some("10.0.0.3"), Some("acme_os")),
+                raw(Some("pa2"), Some("10.0.0.4"), Some("acme_os")),
             ],
             &mut report,
         );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].device_group, "default");
         assert_eq!(report.skipped, 4);
-        assert_eq!(report.unmapped_platforms.get("vyos"), Some(&2));
+        assert_eq!(report.unmapped_platforms.get("acme_os"), Some(&2));
     }
 
     #[test]

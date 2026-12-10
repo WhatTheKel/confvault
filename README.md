@@ -47,19 +47,40 @@ when. Passwords are hidden before anything is stored.
 | Cisco | IOS XR | `cisco_iosxr` |
 | Cisco | ASA firewalls | `cisco_asa` |
 | Cisco | Wireless LAN controllers (AireOS) | `cisco_aireos` |
+| Cisco | Business and Small Business switches (CBS, SG300/350/550) | `cisco_sb` |
 | Juniper | Junos | `juniper_junos` |
 | Arista | EOS | `arista_eos` |
+| Arista | EOS over eAPI (HTTPS) | `arista_eos_eapi` |
 | Fortinet | FortiGate (FortiOS) | `fortinet_fortios` |
 | Fortinet | FortiGate with VDOMs | `fortinet_fortios_vdom` |
 | Palo Alto | PAN-OS | `paloalto_panos` |
+| Palo Alto | PAN-OS over the XML API (HTTPS) | `paloalto_panos_api` |
+| Check Point | Gaia (clish) | `checkpoint_gaia` |
 | HPE Aruba | AOS-CX | `aruba_aoscx` |
 | HPE Aruba | AOS-S / ProCurve | `aruba_aoss` |
+| HPE / H3C | Comware 5 and 7 (FlexNetwork) | `hpe_comware` |
+| Dell | SmartFabric OS10 | `dell_os10` |
+| Dell | Networking OS9 (FTOS) | `dell_os9` |
+| Extreme | ExtremeXOS (Switch Engine) | `extreme_exos` |
+| Extreme | VOSS (VSP, Fabric Engine) | `extreme_voss` |
+| Ruckus / Brocade | ICX (FastIron) | `ruckus_icx` |
+| Nokia | SR OS, classic CLI | `nokia_sros` |
+| Nokia | SR OS, MD-CLI | `nokia_sros_md` |
+| NVIDIA | Cumulus Linux 5 (NVUE) | `cumulus_linux` |
+| Allied Telesis | AlliedWare Plus | `alliedtelesis_awplus` |
+| VyOS / Ubiquiti | VyOS and EdgeOS (EdgeRouter) | `vyos` |
 | MikroTik | RouterOS | `mikrotik_routeros` |
 | Huawei | VRP | `huawei_vrp` |
 | F5 | BIG-IP (TMOS) | `f5_tmos` |
+| Netgate / Deciso | pfSense and OPNsense (config.xml over SCP) | `pfsense`, `opnsense` |
+| Any | NETCONF over SSH (running configuration) | `netconf` |
 | Siemens | RUGGEDCOM ROS | `siemens_ruggedcom_ros` |
 | Siemens | RUGGEDCOM ROX II | `siemens_ruggedcom_rox` |
 | Opengear | Console servers and Smart OOB | `opengear` |
+
+All of these are built in. Many were written from vendor documentation and
+not yet tried on every model: before relying on one, open it under
+**Drivers**, run **Test against a device**, and adjust it if needed.
 
 Missing one? Drivers are short YAML files. You can write or adjust them in the
 web GUI and test them against a real device before saving. See

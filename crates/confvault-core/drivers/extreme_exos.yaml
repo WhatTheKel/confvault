@@ -1,0 +1,20 @@
+name: extreme_exos
+description: Extreme Networks ExtremeXOS (Switch Engine)
+# "X440G2-48p.1 # ", unsaved "* X440G2-48p.2 # ", stacks "Slot-1 Stack.3 # ".
+prompt: '^(?:\* )?(?:Slot-\d+ )?[\w.@()/:-]{1,64} [#>]\s?$'
+comment: '# '
+pager:
+  pattern: 'Press <SPACE> to continue or <Q> to quit:'
+pre_commands:
+  - disable clipaging
+commands:
+  - show version
+  - show configuration
+secrets:
+  # create account admin admin encrypted "$5$...", shared-secret encrypted
+  # "...", snmpv3 community encrypted "..." name encrypted "...".
+  - pattern: '\b(encrypted|shared-secret) "[^"]*"'
+    replace: '$1 "<removed>"'
+  - pattern: '\b(localized-key) \S+'
+    replace: '$1 <removed>'
+exit: exit

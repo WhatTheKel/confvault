@@ -1,0 +1,27 @@
+name: hpe_comware
+description: HPE FlexNetwork / H3C Comware 5 and 7 (switches, routers, firewalls)
+# "<HPE>", "[HPE]", HA firewalls "RBM_P<FW1>".
+prompt: '^(?:RBM_[PS])?[<\[][^<>\[\]\s]{1,64}[>\]]\s?$'
+comment: '# '
+pager:
+  pattern: '^\s*---- More ----'
+pre_commands:
+  - screen-length disable
+commands:
+  - cmd: display version
+    cleanup:
+      - pattern: ' uptime is '
+      - pattern: '^Last reboot '
+  - display current-configuration
+secrets:
+  # The value follows "cipher", "simple", "hash" or "plain" after a
+  # password-like keyword: "password hash $h$6$...", "key authentication
+  # cipher $c$3$...", "snmp-agent community read simple public".
+  - pattern: '\b((?:password|key|community|pre-shared-key|shared-key|passphrase)\b.*? (?:cipher|simple|hash|plain)) \S+'
+    replace: '$1 <removed>'
+  # Comware 5 without a type: "snmp-agent community read public".
+  - pattern: '^(\s*snmp-agent community (?:read|write)(?: cipher| simple)?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '\b((?:authentication|privacy)-mode (?:md5|sha|sha224|sha256|sha384|sha512|des56|3des|aes128|aes192|aes256)) \S+'
+    replace: '$1 <removed>'
+exit: quit

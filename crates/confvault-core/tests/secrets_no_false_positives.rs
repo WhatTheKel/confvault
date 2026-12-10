@@ -5,6 +5,68 @@ fn masking_leaves_password_settings_alone_and_hides_values() {
     let d = Drivers::builtin().unwrap();
     // (driver, line, must_change)
     let cases: &[(&str, &str, bool)] = &[
+        (
+            "dell_os10",
+            "username admin password <removed> role sysadmin",
+            false,
+        ),
+        ("dell_os10", "password-attributes min-length 9", false),
+        ("dell_os9", "service password-encryption", false),
+        ("cisco_sb", "passwords complexity enable", false),
+        ("cisco_sb", "ip ssh password-auth", false),
+        (
+            "ruckus_icx",
+            "aaa authentication login default radius local",
+            false,
+        ),
+        (
+            "extreme_exos",
+            "configure account admin password-policy min-length 8",
+            false,
+        ),
+        ("extreme_exos", "configure snmp sysName \"sw1\"", false),
+        ("extreme_voss", "radius enable", false),
+        ("hpe_comware", " password-recovery enable", false),
+        ("hpe_comware", "local-user admin class manage", false),
+        ("hpe_comware", " authentication-mode scheme", false),
+        (
+            "checkpoint_gaia",
+            "set password-controls complexity 2",
+            false,
+        ),
+        ("checkpoint_gaia", "set user admin shell /etc/cli.sh", false),
+        (
+            "vyos",
+            "set system login user vyos authentication public-keys k1 type 'ssh-ed25519'",
+            false,
+        ),
+        (
+            "vyos",
+            "set policy community-list 10 rule 10 action 'permit'",
+            false,
+        ),
+        ("nokia_sros", "            password", false),
+        (
+            "nokia_sros",
+            "        authentication-order radius tacplus local",
+            false,
+        ),
+        (
+            "nokia_sros_md",
+            "            password-complexity-rules {",
+            false,
+        ),
+        (
+            "cumulus_linux",
+            "nv set system aaa user cumulus role system-admin",
+            false,
+        ),
+        ("alliedtelesis_awplus", "service password-encryption", false),
+        (
+            "alliedtelesis_awplus",
+            "aaa authentication login default group radius local",
+            false,
+        ),
         ("cisco_nxos", "no password strength-check", false),
         ("cisco_ios", "password encryption aes", false),
         ("cisco_ios", "no service password-recovery", false),

@@ -622,6 +622,46 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../drivers/paloalto_panos_api.yaml"),
     ),
     ("netconf.yaml", include_str!("../drivers/netconf.yaml")),
+    ("dell_os10.yaml", include_str!("../drivers/dell_os10.yaml")),
+    ("dell_os9.yaml", include_str!("../drivers/dell_os9.yaml")),
+    ("cisco_sb.yaml", include_str!("../drivers/cisco_sb.yaml")),
+    (
+        "ruckus_icx.yaml",
+        include_str!("../drivers/ruckus_icx.yaml"),
+    ),
+    (
+        "extreme_exos.yaml",
+        include_str!("../drivers/extreme_exos.yaml"),
+    ),
+    (
+        "extreme_voss.yaml",
+        include_str!("../drivers/extreme_voss.yaml"),
+    ),
+    (
+        "hpe_comware.yaml",
+        include_str!("../drivers/hpe_comware.yaml"),
+    ),
+    (
+        "checkpoint_gaia.yaml",
+        include_str!("../drivers/checkpoint_gaia.yaml"),
+    ),
+    ("vyos.yaml", include_str!("../drivers/vyos.yaml")),
+    (
+        "nokia_sros.yaml",
+        include_str!("../drivers/nokia_sros.yaml"),
+    ),
+    (
+        "nokia_sros_md.yaml",
+        include_str!("../drivers/nokia_sros_md.yaml"),
+    ),
+    (
+        "cumulus_linux.yaml",
+        include_str!("../drivers/cumulus_linux.yaml"),
+    ),
+    (
+        "alliedtelesis_awplus.yaml",
+        include_str!("../drivers/alliedtelesis_awplus.yaml"),
+    ),
 ];
 
 /// Where a driver definition came from.
@@ -1072,6 +1112,206 @@ mod tests {
                 "        set psksecret ENC abc123",
                 "        set psksecret ENC <removed>",
             ),
+            (
+                "dell_os10",
+                "username admin password $6$q9QBeYjZ$jfxzVq role sysadmin priv-lvl 15",
+                "username admin password <removed> role sysadmin priv-lvl 15",
+            ),
+            (
+                "dell_os10",
+                "enable password sha-512 $6$abc$def priv-lvl 15",
+                "enable password sha-512 <removed> priv-lvl 15",
+            ),
+            (
+                "dell_os10",
+                "snmp-server community Pub1 ro",
+                "snmp-server community <removed> ro",
+            ),
+            (
+                "dell_os10",
+                "radius-server host 10.0.0.9 key 9 3d4f5a6b",
+                "radius-server host 10.0.0.9 key 9 <removed>",
+            ),
+            (
+                "dell_os9",
+                "enable secret 5 $1$abc$def",
+                "enable secret 5 <removed>",
+            ),
+            (
+                "dell_os9",
+                "username admin password 7 1d28e9f33f99cf5c privilege 15",
+                "username admin password 7 <removed> privilege 15",
+            ),
+            (
+                "dell_os9",
+                "tacacs-server host 10.0.0.9 key 7 9a1f2b3c",
+                "tacacs-server host 10.0.0.9 key 7 <removed>",
+            ),
+            (
+                "cisco_sb",
+                "username cisco password encrypted 5b0ccc1d4e2f privilege 15",
+                "username cisco password encrypted <removed> privilege 15",
+            ),
+            (
+                "cisco_sb",
+                "enable password level 15 encrypted 9a8b7c6d",
+                "enable password level 15 encrypted <removed>",
+            ),
+            (
+                "cisco_sb",
+                "encrypted radius-server host 10.0.0.9 key AbC123== priority 1",
+                "encrypted radius-server host 10.0.0.9 key <removed> priority 1",
+            ),
+            (
+                "ruckus_icx",
+                "enable super-user-password 8 $1$abc$def",
+                "enable super-user-password 8 <removed>",
+            ),
+            (
+                "ruckus_icx",
+                "username admin password 8 $1$xyz$uvw",
+                "username admin password 8 <removed>",
+            ),
+            (
+                "ruckus_icx",
+                "snmp-server community 2 $Sl5kOGlu ro",
+                "snmp-server community 2 <removed> ro",
+            ),
+            (
+                "ruckus_icx",
+                "tacacs-server key 2 $Sl5kOGlu",
+                "tacacs-server key 2 <removed>",
+            ),
+            (
+                "extreme_exos",
+                "create account admin admin encrypted \"$5$abc$def\"",
+                "create account admin admin encrypted \"<removed>\"",
+            ),
+            (
+                "extreme_exos",
+                "configure radius mgmt-access primary server 10.0.0.9 1812 client-ip 10.0.0.1 vr VR-Mgmt shared-secret encrypted \"#$xyz\"",
+                "configure radius mgmt-access primary server 10.0.0.9 1812 client-ip 10.0.0.1 vr VR-Mgmt shared-secret encrypted \"<removed>\"",
+            ),
+            (
+                "extreme_voss",
+                "snmp-server community \"Pub1\" index first secname \"readview\"",
+                "snmp-server community <removed> index first secname \"readview\"",
+            ),
+            (
+                "hpe_comware",
+                " password hash $h$6$abc$def",
+                " password hash <removed>",
+            ),
+            (
+                "hpe_comware",
+                " key authentication cipher $c$3$abcdef",
+                " key authentication cipher <removed>",
+            ),
+            (
+                "hpe_comware",
+                "snmp-agent community read simple Pub1",
+                "snmp-agent community read simple <removed>",
+            ),
+            (
+                "hpe_comware",
+                "snmp-agent community write Priv1",
+                "snmp-agent community write <removed>",
+            ),
+            (
+                "hpe_comware",
+                "snmp-agent usm-user v3 u1 g1 cipher authentication-mode sha $c$3$aaa privacy-mode aes128 $c$3$bbb",
+                "snmp-agent usm-user v3 u1 g1 cipher authentication-mode sha <removed> privacy-mode aes128 <removed>",
+            ),
+            (
+                "checkpoint_gaia",
+                "set user admin password-hash $6$abc$def",
+                "set user admin password-hash <removed>",
+            ),
+            (
+                "checkpoint_gaia",
+                "set expert-password-hash $6$abc$def",
+                "set expert-password-hash <removed>",
+            ),
+            (
+                "checkpoint_gaia",
+                "set snmp community Pub1 read-only",
+                "set snmp community <removed> read-only",
+            ),
+            (
+                "checkpoint_gaia",
+                "add snmp usm user u1 security-level authPriv auth-pass-type SHA1 auth-pass-phrase Auth1 privacy-pass-type AES128 privacy-pass-phrase Priv1",
+                "add snmp usm user u1 security-level authPriv auth-pass-type SHA1 auth-pass-phrase <removed> privacy-pass-type AES128 privacy-pass-phrase <removed>",
+            ),
+            (
+                "vyos",
+                "set system login user vyos authentication encrypted-password '$6$abc$def'",
+                "set system login user vyos authentication encrypted-password <removed>",
+            ),
+            (
+                "vyos",
+                "set vpn ipsec authentication psk p1 secret 'S3cret'",
+                "set vpn ipsec authentication psk p1 secret <removed>",
+            ),
+            (
+                "vyos",
+                "set service snmp community Pub1 authorization 'ro'",
+                "set service snmp community <removed> authorization 'ro'",
+            ),
+            (
+                "vyos",
+                "set interfaces wireguard wg0 private-key 'aGVsbG8='",
+                "set interfaces wireguard wg0 private-key <removed>",
+            ),
+            (
+                "nokia_sros",
+                "            password \"hU0Ft3E/gHE\" hash2",
+                "            password \"<removed>\" hash2",
+            ),
+            (
+                "nokia_sros",
+                "            community \"Pub1\" r version both",
+                "            community \"<removed>\" r version both",
+            ),
+            (
+                "nokia_sros_md",
+                "                password \"$2y$10$abc\"",
+                "                password \"<removed>\"",
+            ),
+            (
+                "nokia_sros_md",
+                "                authentication-key \"Kx1\" hash2",
+                "                authentication-key \"<removed>\" hash2",
+            ),
+            (
+                "cumulus_linux",
+                "nv set system aaa user cumulus hashed-password '$6$abc$def'",
+                "nv set system aaa user cumulus hashed-password <removed>",
+            ),
+            (
+                "cumulus_linux",
+                "nv set service snmp-server readonly-community Pub1 access any",
+                "nv set service snmp-server readonly-community <removed> access any",
+            ),
+            (
+                "cumulus_linux",
+                "nv set vrf default router bgp neighbor 10.0.0.2 password 'B1'",
+                "nv set vrf default router bgp neighbor 10.0.0.2 password <removed>",
+            ),
+            (
+                "alliedtelesis_awplus",
+                "username manager privilege 15 password 8 $1$abc$def",
+                "username manager privilege 15 password 8 <removed>",
+            ),
+            (
+                "alliedtelesis_awplus",
+                "radius-server host 10.0.0.9 key 8 xyz123",
+                "radius-server host 10.0.0.9 key 8 <removed>",
+            ),
+            (
+                "alliedtelesis_awplus",
+                "snmp-server community Pub1 ro",
+                "snmp-server community <removed> ro",
+            ),
         ];
         for (name, input, want) in cases {
             let d = drivers
@@ -1080,6 +1320,60 @@ mod tests {
             // The full path a backup takes: driver rules, then the safety net.
             let got = crate::secrets::mask(Some(&d), input);
             assert_eq!(&got, want, "{name}");
+        }
+    }
+
+    /// Prompts as each device shows them; the last line of output is
+    /// checked against these while waiting.
+    #[test]
+    fn builtin_drivers_match_their_prompts() {
+        let drivers = Drivers::builtin().unwrap();
+        let cases: &[(&str, &str, bool)] = &[
+            ("dell_os10", "OS10# ", true),
+            ("dell_os10", "OS10(config)# ", true),
+            ("dell_os9", "Dell-S4048> ", true),
+            ("dell_os9", "Dell-S4048#", true),
+            ("cisco_sb", "switch1a2b3c#", true),
+            (
+                "cisco_sb",
+                "More: <space>,  Quit: q or CTRL+Z, One line: <return> ",
+                false,
+            ),
+            ("ruckus_icx", "SSH@ICX7150-48P Router#", true),
+            ("ruckus_icx", "ICX7450-48 Switch>", true),
+            ("extreme_exos", "X440G2-48p-10G4.1 # ", true),
+            ("extreme_exos", "* X440G2-48p-10G4.2 # ", true),
+            ("extreme_exos", "* Slot-1 Stack.3 # ", true),
+            ("extreme_exos", "# Module devmgr configuration.", false),
+            ("extreme_voss", "VSP-8404:1>", true),
+            ("extreme_voss", "VSP-8404:1#", true),
+            ("extreme_voss", "VSP-8404:1(config)#", true),
+            ("hpe_comware", "<HPE-5130>", true),
+            ("hpe_comware", "[HPE-5130]", true),
+            ("hpe_comware", "RBM_P<FW1>", true),
+            ("hpe_comware", " version 7.1.064, Release 3506P10", false),
+            ("checkpoint_gaia", "gw-01> ", true),
+            ("checkpoint_gaia", "gw-01:0> ", true),
+            ("checkpoint_gaia", "[Expert@gw-01:0]# ", false),
+            ("vyos", "vyos@vyos:~$ ", true),
+            ("vyos", "ubnt@edge-rtr:~$ ", true),
+            ("nokia_sros", "A:pe1# ", true),
+            ("nokia_sros", "*A:pe1# ", true),
+            ("nokia_sros", "A:pe1>config# ", true),
+            (
+                "nokia_sros",
+                "#--------------------------------------------------",
+                false,
+            ),
+            ("nokia_sros_md", "A:admin@pe1# ", true),
+            ("nokia_sros_md", "[/]", false),
+            ("cumulus_linux", "cumulus@leaf01:mgmt:~$ ", true),
+            ("alliedtelesis_awplus", "awplus> ", true),
+            ("alliedtelesis_awplus", "awplus#", true),
+        ];
+        for (name, line, want) in cases {
+            let d = drivers.get(name).unwrap();
+            assert_eq!(d.prompt.is_match(line), *want, "{name}: {line:?}");
         }
     }
 

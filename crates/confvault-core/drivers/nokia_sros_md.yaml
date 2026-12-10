@@ -1,0 +1,16 @@
+name: nokia_sros_md
+description: Nokia SR OS, model-driven CLI (MD-CLI)
+# "A:admin@pe1# " (the context, such as "[/]", is on the line before).
+prompt: '^\*?[AB]:[\w.@-]{1,64}#\s?$'
+comment: '# '
+pre_commands:
+  - environment more false
+commands:
+  - show version
+  - cmd: admin show configuration
+    cleanup:
+      - pattern: '^# (?:Generated|Finished) '
+secrets:
+  - pattern: '\b(password|authentication-key|auth-key|priv-key|secret|pre-shared-key|community|key|hash-key|md5-key) "[^"]*"'
+    replace: '$1 "<removed>"'
+exit: logout

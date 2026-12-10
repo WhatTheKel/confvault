@@ -1,0 +1,26 @@
+name: extreme_voss
+description: Extreme Networks VOSS (VSP, Fabric Engine)
+# "VSP-8404:1>", "VSP-8404:1#", "VSP-8404:1(config)#".
+prompt: '^[\w.@()/-]{1,64}:\d+(?:\([\w-]+\))?[#>]\s?$'
+comment: '# '
+pager:
+  pattern: '^\s*--More--'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - terminal more disable
+commands:
+  - cmd: show running-config
+    cleanup:
+      # "# Thu Jan 01 10:00:00 2026 UTC"
+      - pattern: '^# (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) \w{3} [ \d]\d '
+secrets:
+  - pattern: '^(snmp-server community) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  - pattern: '^((?:radius|tacacs) server host .*?\b(?:key|secret)) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+  - pattern: '\b(digest-key \d+ md5-key|authentication-key|auth-key) (?:"[^"]*"|\S+)'
+    replace: '$1 <removed>'
+exit: exit

@@ -1,0 +1,18 @@
+name: checkpoint_gaia
+description: Check Point Gaia (log in to clish, not expert mode)
+# "gw-01> ", "gw-01:0> ".
+prompt: '^[\w.@-]{1,64}(?::\d+)?>\s?$'
+comment: '# '
+pre_commands:
+  - set clienv rows 0
+commands:
+  - show version all
+  - cmd: show configuration
+    cleanup:
+      - pattern: '^# Exported by '
+secrets:
+  - pattern: '(^|\s)(password-hash|expert-password-hash|auth-pass-phrase|privacy-pass-phrase|secret|key|passphrase|password) \S+'
+    replace: '$1$2 <removed>'
+  - pattern: '^((?:set|add) snmp community) \S+'
+    replace: '$1 <removed>'
+exit: exit

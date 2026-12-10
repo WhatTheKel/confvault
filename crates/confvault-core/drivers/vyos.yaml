@@ -1,0 +1,15 @@
+name: vyos
+description: VyOS and Ubiquiti EdgeOS (EdgeRouter)
+# "vyos@vyos:~$ ", "ubnt@edge:~$ ".
+prompt: '^[\w.-]{1,64}@[\w.-]{1,64}:[^\s$#]*[$#]\s?$'
+comment: '# '
+# Output piped to cat is never paged.
+commands:
+  - cmd: show version | cat
+    cleanup:
+      - pattern: '(?i)^\s*(?:system )?uptime:'
+  - show configuration commands | cat
+secrets:
+  - pattern: '(^|\s)(encrypted-password|plaintext-password|pre-shared-secret|secret|password|passphrase|private-key|md5-key|community) (?:''[^'']*''|"[^"]*"|\S+)'
+    replace: '$1$2 <removed>'
+exit: exit

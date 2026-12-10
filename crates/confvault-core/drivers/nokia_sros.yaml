@@ -1,0 +1,18 @@
+name: nokia_sros
+description: Nokia SR OS, classic CLI (7750 SR, 7250 IXR, 7210 SAS)
+# "A:pe1# ", unsaved "*A:pe1# ", "A:pe1>config# ".
+prompt: '^\*?[AB]:[\w.@-]{1,64}(?:>[\w>.-]*)?#\s?$'
+comment: '# '
+pager:
+  pattern: '^Press any key to continue \(Q to quit\)'
+pre_commands:
+  - environment no more
+commands:
+  - show version
+  - cmd: admin display-config
+    cleanup:
+      - pattern: '^# (?:Generated|Finished) '
+secrets:
+  - pattern: '\b(password|authentication-key|auth-key|priv-key|secret|pre-shared-key|community|key|hash-key|md5-key) "[^"]*"'
+    replace: '$1 "<removed>"'
+exit: logout

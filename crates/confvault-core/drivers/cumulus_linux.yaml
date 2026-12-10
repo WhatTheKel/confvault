@@ -1,0 +1,13 @@
+name: cumulus_linux
+description: NVIDIA Cumulus Linux 5 (NVUE)
+# "cumulus@leaf01:mgmt:~$ ".
+prompt: '^[\w.-]{1,64}@[\w.-]{1,64}:[^\s$#]*[$#]\s?$'
+comment: '# '
+# Output piped to cat is never paged.
+commands:
+  - cat /etc/lsb-release
+  - nv config show -o commands | cat
+secrets:
+  - pattern: '(^|\s)(hashed-password|password|secret|readonly-community|readwrite-community) (?:''[^'']*''|"[^"]*"|\S+)'
+    replace: '$1$2 <removed>'
+exit: exit

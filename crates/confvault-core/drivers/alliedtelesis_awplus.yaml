@@ -1,0 +1,31 @@
+name: alliedtelesis_awplus
+description: Allied Telesis AlliedWare Plus
+prompt: '^[\w.@()/:-]{1,64}[#>]\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*--More--'
+enable:
+  when: '>\s?$'
+  command: enable
+  password_prompt: '^[Pp]assword:\s?$'
+pre_commands:
+  - terminal length 0
+commands:
+  - show version
+  - show running-config
+secrets:
+  - pattern: '^(username \S+ (?:privilege \d+ )?password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(enable (?:password|secret)(?: level \d+)?(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:radius|tacacs)-server .*?\bkey(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*neighbor \S+ password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(crypto isakmp key) \S+'
+    replace: '$1 <removed>'
+  - pattern: '(^|\s)(key [0-9]) \S+'
+    replace: '$1$2 <removed>'
+exit: exit

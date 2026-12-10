@@ -1,0 +1,33 @@
+name: dell_os10
+description: Dell SmartFabric OS10 (S, Z and N series switches)
+prompt: '^[\w.@()/:-]{1,64}#\s?$'
+comment: '! '
+pager:
+  pattern: '^\s*--more--'
+pre_commands:
+  - terminal length 0
+commands:
+  - cmd: show version
+    cleanup:
+      - pattern: '^Up Time:'
+  - cmd: show running-configuration
+    cleanup:
+      - pattern: '^! Last configuration change at '
+secrets:
+  - pattern: '^(username \S+ password) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(enable password(?: (?:0|7|sha-256|sha-512))?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server community) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*?\bauth \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(snmp-server user .*\bpriv \S+) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^((?:radius|tacacs)-server host .*?\bkey(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s+password(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+  - pattern: '^(\s*(?:ip )?ospf message-digest-key \d+ md5(?: [0-9])?) \S+'
+    replace: '$1 <removed>'
+exit: exit
