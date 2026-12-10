@@ -154,6 +154,7 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
         cfg.poll,
     ));
     let pruner = tokio::spawn(prune_loop(store.clone()));
+    let searcher = tokio::spawn(search_sync_loop(store.clone()));
     // Liveness: the claim loop records when it last went round.
     let beat = Arc::new(std::sync::atomic::AtomicI64::new(Utc::now().timestamp()));
     if let Some(addr) = cfg.health_listen {
@@ -228,6 +229,7 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
 
     syncer.abort();
     pruner.abort();
+    searcher.abort();
     tracing::info!(
         in_flight = tasks.len(),
         "shutting down; finishing in-flight backups"
@@ -390,6 +392,21 @@ async fn prune_loop(store: Store) {
             Err(e) => tracing::error!("pruning failed: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(300)).await;
+    }
+}
+
+/// Keep config search in step with stored history: fills it for history
+/// saved before search existed, and follows the history clean-up. New
+/// backups update it themselves.
+async fn search_sync_loop(store: Store) {
+    tokio::time::sleep(Duration::from_secs(rand::random_range(5..30))).await;
+    loop {
+        match store.sync_search_all().await {
+            Ok(Some(n)) if n > 0 => tracing::info!(devices = n, "config search updated"),
+            Ok(_) => {}
+            Err(e) => tracing::error!("updating config search failed: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(120)).await;
     }
 }
 

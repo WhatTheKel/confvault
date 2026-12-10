@@ -18,6 +18,7 @@ mod routes_git;
 mod routes_groups;
 mod routes_jump;
 mod routes_notify;
+mod routes_search;
 pub mod routes_secrets;
 pub mod routes_settings;
 mod routes_sources;
@@ -183,6 +184,7 @@ fn api_parts() -> (Router<AppState>, utoipa::openapi::OpenApi) {
         .merge(routes_notify::router())
         .merge(routes_groups::router())
         .merge(routes_jump::router())
+        .merge(routes_search::router())
         .split_for_parts()
 }
 

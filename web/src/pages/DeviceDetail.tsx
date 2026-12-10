@@ -11,7 +11,7 @@ import {
   Warning,
 } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { api, call, errorMessage, type Device, type Schemas } from "../api/client";
@@ -297,6 +297,8 @@ function History({
   const view = (params.get("view") === "changes" ? "changes" : "config") as "config" | "changes";
   const set = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams(params);
+    // The line a search result pointed at belongs to that version only.
+    if ("v" in patch && patch.v !== params.get("v")) p.delete("line");
     for (const [k, v] of Object.entries(patch)) {
       if (v == null) p.delete(k);
       else p.set(k, v);
@@ -377,7 +379,13 @@ function History({
               </span>
             </div>
             {view === "config" ? (
-              <ConfigView hostname={hostname} seq={seq} />
+              <ConfigView
+                key={`${seq}|${params.get("find") ?? ""}|${params.get("line") ?? ""}`}
+                hostname={hostname}
+                seq={seq}
+                initialFind={params.get("find") ?? ""}
+                focusLine={Number(params.get("line")) || 0}
+              />
             ) : (
               <ChangesView
                 hostname={hostname}
@@ -394,8 +402,8 @@ function History({
   );
 }
 
-function ConfigView({ hostname, seq }: { hostname: string; seq: number }) {
-  const [find, setFind] = useState("");
+function ConfigView({ hostname, seq, initialFind, focusLine }: { hostname: string; seq: number; initialFind: string; focusLine: number }) {
+  const [find, setFind] = useState(initialFind);
   const [onlyMatches, setOnlyMatches] = useState(false);
   const q = useQuery({
     queryKey: ["version", hostname, seq],
@@ -403,6 +411,11 @@ function ConfigView({ hostname, seq }: { hostname: string; seq: number }) {
     staleTime: Infinity,
   });
   const lines = useMemo(() => q.data?.content.split("\n") ?? [], [q.data]);
+  // Opened from a search result: bring the matching line into view.
+  const focusRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (q.data && focusLine) focusRef.current?.scrollIntoView({ block: "center" });
+  }, [q.data, focusLine]);
   const needle = find.trim().toLowerCase();
   const matches = useMemo(
     () => (needle ? lines.reduce((n, l) => n + (l.toLowerCase().includes(needle) ? 1 : 0), 0) : 0),
@@ -469,7 +482,11 @@ function ConfigView({ hostname, seq }: { hostname: string; seq: number }) {
             const hit = needle && l.toLowerCase().includes(needle);
             if (onlyMatches && needle && !hit) return null;
             return (
-              <div key={i} className={cx("flex min-w-max", hit && "bg-warn-soft")}>
+              <div
+                key={i}
+                ref={i + 1 === focusLine ? focusRef : undefined}
+                className={cx("flex min-w-max", hit && "bg-warn-soft", i + 1 === focusLine && "outline outline-1 -outline-offset-1 outline-accent")}
+              >
                 <span className="sticky left-0 w-14 shrink-0 bg-surface pr-3 text-right text-faint select-none tabular">{i + 1}</span>
                 <span className="pr-6 whitespace-pre">{l || " "}</span>
               </div>

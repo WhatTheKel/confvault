@@ -49,6 +49,8 @@ struct Fake {
     /// Public key accepted besides the password.
     key: Option<russh::keys::PublicKey>,
     logins: Arc<AtomicUsize>,
+    /// Password attempts, right or wrong.
+    attempts: Arc<AtomicUsize>,
     line: String,
     /// Channels running the fake CLI (tunnels carry other data).
     shells: Vec<ChannelId>,
@@ -65,6 +67,7 @@ impl server::Handler for Fake {
     type Error = russh::Error;
 
     async fn auth_password(&mut self, _: &str, password: &str) -> Result<Auth, Self::Error> {
+        self.attempts.fetch_add(1, Ordering::SeqCst);
         if password == self.password {
             self.logins.fetch_add(1, Ordering::SeqCst);
             return Ok(Auth::Accept);
@@ -222,6 +225,7 @@ fn fake(password: &'static str, key: Option<russh::keys::PublicKey>) -> Fake {
         password,
         key,
         logins: Arc::new(AtomicUsize::new(0)),
+        attempts: Arc::new(AtomicUsize::new(0)),
         line: String::new(),
         shells: vec![],
     }
@@ -409,6 +413,7 @@ async fn reset_key_opens_a_new_connection() {
 async fn a_failed_login_fails_fast_until_settings_change() {
     let srv = fake("jpw", None);
     let logins = srv.logins.clone();
+    let attempts = srv.attempts.clone();
     let jump_port = ssh_server(srv).await;
     let dev = telnet_server().await;
     let pool = JumpPool::new();
@@ -424,7 +429,7 @@ async fn a_failed_login_fails_fast_until_settings_change() {
         first.contains("bastion") && first.contains("rejected"),
         "{first}"
     );
-    let started = std::time::Instant::now();
+    let tried = attempts.load(Ordering::SeqCst);
     let again = pool
         .open(&wrong, "127.0.0.1", dev, T)
         .await
@@ -432,8 +437,9 @@ async fn a_failed_login_fails_fast_until_settings_change() {
         .unwrap()
         .to_string();
     assert_eq!(again, first);
-    assert!(
-        started.elapsed() < Duration::from_millis(5),
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        tried,
         "no second login attempt"
     );
 

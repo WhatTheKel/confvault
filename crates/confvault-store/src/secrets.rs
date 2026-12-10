@@ -266,6 +266,10 @@ impl Store {
             }
         }
         if !dry_run && report.versions_changed > 0 {
+            // Search keeps its own copy of each newest version: replace the
+            // old text now, before the clean-up reports done, so search
+            // cannot show what was just removed.
+            self.sync_search().await?;
             report.blobs_freed = self.free_unreferenced_blobs().await?;
         }
         Ok(())

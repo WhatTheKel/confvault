@@ -2003,6 +2003,85 @@
         }
       }
     },
+    "/search": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Find devices whose newest configuration contains some text, with the\nmatching lines, sorted by hostname. When more devices match than\n`limit`, `more` is true and the page holds the first ones found (not\nthe first by name): narrow the search. Retired devices are not searched. Stored configurations\nhave passwords hidden unless full backups were chosen, and search sees\nonly what is stored.",
+        "description": "Permission: `configs:read`. Only devices in groups the caller may read configs of are searched.",
+        "operationId": "search_configs",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text to find (at least 3 characters), or a regular expression with\n`regex=true`. Case is ignored; matches are within one line.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "regex",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ],
+              "default": false
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Only this device group.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/settings/git": {
       "get": {
         "tags": [
@@ -4300,6 +4379,27 @@
           }
         }
       },
+      "MatchLine": {
+        "type": "object",
+        "required": [
+          "line",
+          "segments"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "description": "1-based line number in the version.",
+            "minimum": 0
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "description": "The line in pieces; `hit` pieces are what matched."
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "required": [
@@ -4792,6 +4892,65 @@
           }
         }
       },
+      "SearchHit": {
+        "type": "object",
+        "required": [
+          "hostname",
+          "device_group",
+          "seq",
+          "created_at",
+          "match_count",
+          "lines"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "device_group": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchLine"
+            },
+            "description": "The first matching lines."
+          },
+          "match_count": {
+            "type": "integer",
+            "description": "Lines that matched, in all.",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version searched (the device's newest)."
+          }
+        }
+      },
+      "SearchPage": {
+        "type": "object",
+        "required": [
+          "devices",
+          "more"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHit"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More devices matched than were returned: narrow the search."
+          }
+        }
+      },
       "SecretPolicy": {
         "type": "object",
         "description": "How backups treat passwords and keys.",
@@ -4846,6 +5005,21 @@
           },
           "policy": {
             "$ref": "#/components/schemas/SecretPolicy"
+          }
+        }
+      },
+      "Segment": {
+        "type": "object",
+        "required": [
+          "text",
+          "hit"
+        ],
+        "properties": {
+          "hit": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
           }
         }
       },

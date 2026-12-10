@@ -820,6 +820,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find devices whose newest configuration contains some text, with the
+         *     matching lines, sorted by hostname. When more devices match than
+         *     `limit`, `more` is true and the page holds the first ones found (not
+         *     the first by name): narrow the search. Retired devices are not searched. Stored configurations
+         *     have passwords hidden unless full backups were chosen, and search sees
+         *     only what is stored.
+         * @description Permission: `configs:read`. Only devices in groups the caller may read configs of are searched.
+         */
+        get: operations["search_configs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/git": {
         parameters: {
             query?: never;
@@ -1685,6 +1710,12 @@ export interface components {
             /** @description Role name. */
             role: string;
         };
+        MatchLine: {
+            /** @description 1-based line number in the version. */
+            line: number;
+            /** @description The line in pieces; `hit` pieces are what matched. */
+            segments: components["schemas"]["Segment"][];
+        };
         Me: {
             /**
              * Format: int64
@@ -1858,6 +1889,26 @@ export interface components {
             /** Format: int64 */
             versions_checked: number;
         };
+        SearchHit: {
+            /** Format: date-time */
+            created_at: string;
+            device_group: string;
+            hostname: string;
+            /** @description The first matching lines. */
+            lines: components["schemas"]["MatchLine"][];
+            /** @description Lines that matched, in all. */
+            match_count: number;
+            /**
+             * Format: int32
+             * @description The version searched (the device's newest).
+             */
+            seq: number;
+        };
+        SearchPage: {
+            devices: components["schemas"]["SearchHit"][];
+            /** @description More devices matched than were returned: narrow the search. */
+            more: boolean;
+        };
         /** @description How backups treat passwords and keys. */
         SecretPolicy: {
             /**
@@ -1884,6 +1935,10 @@ export interface components {
             devices_with_warnings: number;
             last_scrub?: components["schemas"]["ScrubReport"] | null;
             policy: components["schemas"]["SecretPolicy"];
+        };
+        Segment: {
+            hit: boolean;
+            text: string;
         };
         Skipped: {
             name: string;
@@ -3518,6 +3573,43 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    search_configs: {
+        parameters: {
+            query: {
+                /**
+                 * @description Text to find (at least 3 characters), or a regular expression with
+                 *     `regex=true`. Case is ignored; matches are within one line.
+                 */
+                q: string;
+                regex?: boolean | null;
+                /** @description Only this device group. */
+                group?: string | null;
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPage"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

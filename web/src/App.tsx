@@ -23,6 +23,7 @@ import { Secrets } from "./pages/Secrets";
 import { ApiDocs } from "./pages/ApiDocs";
 import { Overview } from "./pages/Overview";
 import { Roles } from "./pages/Roles";
+import { Search } from "./pages/Search";
 import { Sources } from "./pages/Sources";
 import { Sso } from "./pages/Sso";
 import { Users } from "./pages/Users";
@@ -78,6 +79,7 @@ export function App() {
           <Route index element={<Overview />} />
           <Route path="devices" element={<Devices />} />
           <Route path="devices/:hostname" element={<DeviceDetail />} />
+          <Route path="search" element={<Search />} />
           <Route path="groups" element={<Groups />} />
           <Route path="sources" element={<Sources />} />
           <Route path="credentials" element={<Credentials />} />

@@ -15,6 +15,7 @@ when. Passwords are hidden before anything is stored.
 
 - **Scheduled backups** over SSH or Telnet, for 18 device types out of the box, directly or through SSH jump hosts.
 - **Full history with diffs.** Every change is kept, and you can compare any two versions.
+- **Search across all configs:** find every device that contains some text or matches a regular expression.
 - **Passwords hidden by default,** with warnings when something looks like it slipped through.
 - **Alerts** for failed backups and config changes, by email, Slack, Teams or webhook.
 - **Git export:** every change can also be pushed as a commit to a Git repository.

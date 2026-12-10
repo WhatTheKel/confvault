@@ -150,6 +150,7 @@ impl Store {
         .bind(removed)
         .execute(&mut *tx)
         .await?;
+        crate::search::put(&mut tx, device_id, seq, &hash, snapshot).await?;
         // A first backup is not a change.
         if seq > 1 {
             crate::notify::emit(

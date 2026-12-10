@@ -127,6 +127,18 @@ Settings come from flags or environment: `DATABASE_URL`, `CONFVAULT_MASTER_KEY`,
 - **SSH host keys** (of devices and of [jump hosts](#jump-hosts)) are trusted on first use and pinned. A different key fails
   the backup until an operator runs `device reset-hostkey`.
 - **Passwords in backups** are hidden by default; see [below](#passwords-in-backups).
+- **Config search** (Search configs page, `GET /search`) looks in each
+  device's newest version, kept as plain text under a PostgreSQL trigram index
+  (the `pg_trgm` extension, created by the first start; managed databases must
+  allow it). Saving a change updates it; a worker fills it for history saved
+  before search existed and follows the history clean-up, every 2 minutes.
+  Case is ignored and matches are within one line; plain text needs at least 3
+  characters. With `regex=true` the pattern must be valid both for Rust's
+  `regex` and for PostgreSQL. A search stops after 15 seconds. It returns up to
+  200 devices: when more match, you get the first ones found (sorted by
+  hostname) and `more: true`. Results follow the caller's `configs:read`
+  groups. On 50,000 simulated devices searches took 5 to 820 ms, and about
+  1.2 s for a very common term filtered to one group.
 - **Credentials** are encrypted with XChaCha20-Poly1305 using the master key
   before reaching the database. A credential set can hold a password, an SSH
   private key, or both; the key is tried first. Keys must be unencrypted
@@ -198,6 +210,7 @@ there is nothing else to deploy. It covers:
   - Search and filters, scaling to tens of thousands of devices.
   - Add, edit and CSV import, including the jump host to reach a device through.
   - Back up now, pause or resume, and forget a host key.
+- **Search configs:** find which devices contain some text, or match a regular expression, in their newest configuration, with the matching lines. Each line opens in the full configuration.
 - **Device history:** every stored version, a configuration viewer with search, copy and download, and a diff between any two versions.
 - **Inventory sources:**
   - Forms for NetBox, LibreNMS, CSV, YAML and MySQL.
@@ -227,7 +240,7 @@ fields, the permission it needs, and a copy-as-curl button. Each endpoint's desc
 |---|---|
 | Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`, `GET /auth/sso`, `GET /auth/oidc/login` |
 | Devices | `GET/POST /devices`, `GET/PUT/DELETE /devices/{hostname}`, `POST /devices/{hostname}/backup`, `POST /devices/{hostname}/reset-host-key`, `POST /devices/import` (CSV) |
-| Configs | `GET /devices/{hostname}/versions`, `GET /devices/{hostname}/versions/{n or latest}`, `GET /devices/{hostname}/diff?from=&to=` |
+| Configs | `GET /devices/{hostname}/versions`, `GET /devices/{hostname}/versions/{n or latest}`, `GET /devices/{hostname}/diff?from=&to=`, `GET /search?q=&regex=&group=&limit=` |
 | Credentials | `GET /credentials`, `PUT/DELETE /credentials/{name}` (secrets are write-only; `private_key` adds an SSH key) |
 | Jump hosts | `GET /jump-hosts`, `PUT/DELETE /jump-hosts/{name}`, `POST /jump-hosts/{name}/reset-host-key` |
 | Admin | `/users`, `/roles`, `/permissions`, `/sso/group-mappings`, `/api-keys` |
@@ -777,6 +790,7 @@ backreferences are not supported.
 - Jump hosts: one hop only (no chain of bastions); SSH private keys must be unencrypted. Inventory sources cannot name a jump host per device: set it on the device group, or on the device itself.
 - Built-in HTTPS has no client-certificate (mTLS) authentication and no HTTP-to-HTTPS redirect port.
 - Single OIDC provider per installation.
+- Config search covers each device's newest version only, not older history, and not retired devices.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
 - Login throttling is per username, so repeated wrong passwords can lock a user out for 15 minutes. SSO logins are not affected.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.

@@ -48,6 +48,7 @@ impl From<StoreError> for ApiError {
         match e {
             StoreError::NotFound(m) => Self::not_found(format!("{m} not found")),
             StoreError::Conflict(m) => Self::conflict(m),
+            StoreError::Invalid(m) => Self::bad_request(m),
             StoreError::NoMasterKey => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "CONFVAULT_MASTER_KEY is not configured on the API server",

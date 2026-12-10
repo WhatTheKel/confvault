@@ -13,6 +13,7 @@ mod metrics;
 mod notify;
 mod overview;
 mod retention;
+mod search;
 mod secrets;
 mod sources;
 mod versions;
@@ -34,6 +35,7 @@ pub use notify::{
 };
 pub use overview::{GroupCount, Overview, RecentChange, RecentFailure, StatusCounts};
 pub use retention::{PruneReport, RetentionPolicy};
+pub use search::{MatchLine, SearchHit, SearchPage, SearchQuery, Segment};
 pub use secrets::{ScrubReport, SecretPolicy, SecretWarning, warning_summary};
 pub use sources::{Change, Skipped, Source, SourceDevice, SourceInput, SyncReport};
 pub use versions::{SaveOutcome, Version, unified_diff};
@@ -55,6 +57,9 @@ pub enum StoreError {
     NotFound(String),
     #[error("{0}")]
     Conflict(String),
+    /// The request itself is wrong (e.g. an invalid search pattern).
+    #[error("{0}")]
+    Invalid(String),
     #[error("stored config is corrupted: {0}")]
     Corrupt(String),
 }

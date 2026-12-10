@@ -1653,3 +1653,189 @@ async fn jump_hosts_keys_and_claims() {
     let (_, audit) = call("GET", "/audit?action=jump_host.delete".into(), None).await;
     assert_eq!(audit.as_array().unwrap().len(), 1, "{audit}");
 }
+
+#[tokio::test]
+async fn search_inside_configs() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    let save = |host: &'static str, text: &'static str| {
+        let store = t.store.clone();
+        async move {
+            store.trigger(host).await.unwrap();
+            let job = store
+                .claim_due("w", 10, Duration::from_secs(60))
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|j| j.device.hostname == host)
+                .unwrap();
+            store
+                .finish_success(
+                    job.device.id,
+                    "w",
+                    text,
+                    None,
+                    Duration::ZERO,
+                    chrono::Utc::now() + chrono::Duration::hours(1),
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+    };
+    t.device("br-1", "branch").await;
+    save(
+        "br-1",
+        "hostname br-1\nntp server 10.1.1.1\ninterface Vlan100\n",
+    )
+    .await;
+    t.device("br-2", "branch").await;
+    save(
+        "br-2",
+        "hostname br-2\nNTP SERVER 10.1.1.1 prefer\nbanner \0weird\n",
+    )
+    .await;
+    t.device("core-1", "core").await;
+    save(
+        "core-1",
+        "hostname core-1\nntp server 10.9.9.9\ninterface Vlan200\n",
+    )
+    .await;
+
+    let search = |who: String, q: &str| {
+        let t = &t;
+        let uri = format!("/search?{q}");
+        async move {
+            let (st, v, _) = t.call("GET", &uri, Auth::Cookie(&who), None).await;
+            (st, v)
+        }
+    };
+    let hosts = |v: &Value| -> Vec<String> {
+        v["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["hostname"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let (st, v) = search(admin.clone(), "q=ntp%20server%2010.1.1.1").await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(hosts(&v), ["br-1", "br-2"], "case ignored, by hostname");
+    let line = &v["devices"][1]["lines"][0];
+    assert_eq!(line["line"], 2);
+    assert_eq!(
+        line["segments"],
+        json!([{"text": "NTP SERVER 10.1.1.1", "hit": true}, {"text": " prefer", "hit": false}])
+    );
+    assert_eq!(v["more"], false);
+
+    let (_, v) = search(admin.clone(), r"q=%5Einterface%20vlan%5Cd%2B&regex=true").await;
+    assert_eq!(hosts(&v), ["br-1", "core-1"], "^ anchors to each line");
+    let (st, v) = search(
+        admin.clone(),
+        r"q=(%3Fi)%5Einterface%20vlan%5Cd%2B&regex=true",
+    )
+    .await;
+    assert_eq!(
+        (st, hosts(&v)),
+        (StatusCode::OK, vec!["br-1".to_string(), "core-1".into()]),
+        "a leading (?i) is fine"
+    );
+    let (_, v) = search(admin.clone(), "q=weird").await;
+    assert_eq!(
+        hosts(&v),
+        ["br-2"],
+        "NUL bytes do not break saving or search"
+    );
+    let (_, v) = search(admin.clone(), "q=hostname&limit=2").await;
+    assert_eq!((hosts(&v).len(), v["more"].clone()), (2, json!(true)));
+    let (_, v) = search(admin.clone(), "q=hostname&group=core").await;
+    assert_eq!(hosts(&v), ["core-1"]);
+    let (_, v) = search(admin.clone(), "q=50%25_x").await;
+    assert_eq!(hosts(&v).len(), 0, "LIKE wildcards are literal");
+
+    for bad in [
+        "q=nt",
+        "q=(unclosed&regex=true",
+        "q=(%3FP%3Cname%3Entp)&regex=true",
+    ] {
+        let (st, v) = search(admin.clone(), bad).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{bad}: {v}");
+    }
+
+    // Group-limited role: only its groups are searched.
+    let (st, _, _) = t
+        .call("POST", "/roles", Auth::Cookie(&admin), Some(json!({
+            "name": "branch-cfg", "permissions": ["devices:read", "configs:read"], "device_groups": ["branch"]})))
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    t.call(
+        "POST",
+        "/users",
+        Auth::Cookie(&admin),
+        Some(json!({"username": "eve", "password": "eve-password-123", "roles": ["branch-cfg"]})),
+    )
+    .await;
+    let eve = t.login("eve", "eve-password-123").await;
+    let (_, v) = search(eve.clone(), "q=ntp%20server").await;
+    assert_eq!(hosts(&v), ["br-1", "br-2"]);
+    let (_, v) = search(eve, "q=hostname&group=core").await;
+    assert_eq!(hosts(&v).len(), 0);
+
+    // A new version replaces the searched text.
+    save("core-1", "hostname core-1\nntp server 10.1.1.1\n").await;
+    let (_, v) = search(admin.clone(), "q=10.9.9.9").await;
+    assert_eq!(hosts(&v).len(), 0);
+    let (_, v) = search(admin.clone(), "q=ntp%20server%2010.1.1.1").await;
+    assert_eq!(hosts(&v), ["br-1", "br-2", "core-1"]);
+    assert_eq!(v["devices"][2]["seq"], 2);
+
+    // History from before search existed is filled in by the sync.
+    sqlx::query("DELETE FROM config_search")
+        .execute(t.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(hosts(&search(admin.clone(), "q=hostname").await.1).len(), 0);
+    assert_eq!(t.store.sync_search_all().await.unwrap(), Some(3));
+    assert_eq!(
+        t.store.sync_search_all().await.unwrap(),
+        Some(0),
+        "nothing left to do"
+    );
+    let (_, v) = search(admin.clone(), "q=ntp%20server%2010.1.1.1").await;
+    assert_eq!(hosts(&v), ["br-1", "br-2", "core-1"]);
+
+    // The history clean-up removes a secret from search at once, not at
+    // the next background sync.
+    save(
+        "br-1",
+        "hostname br-1\nsnmp-server community S3cretCommunity RO\n",
+    )
+    .await;
+    assert_eq!(
+        hosts(&search(admin.clone(), "q=S3cretCommunity").await.1),
+        ["br-1"]
+    );
+    let report = t
+        .store
+        .scrub_history(false, &|_, text| {
+            text.replace("S3cretCommunity", "<removed>")
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.versions_changed, 1);
+    assert_eq!(
+        hosts(&search(admin.clone(), "q=S3cretCommunity").await.1).len(),
+        0
+    );
+    assert_eq!(
+        hosts(&search(admin.clone(), "q=community%20%3Cremoved%3E").await.1),
+        ["br-1"]
+    );
+}
