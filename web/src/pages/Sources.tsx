@@ -29,6 +29,7 @@ import {
   cx,
 } from "../components/ui";
 import { useCan } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { ago, datetime, deviceUrl, duration, every, num } from "../lib/format";
 
 type Kind = "netbox" | "librenms" | "csv" | "yaml" | "mysql";
@@ -696,7 +697,7 @@ function SourceForm({ source, onClose }: { source: Source | "new" | null; onClos
                     <span>Optional. In NetBox, add a webhook with this secret and an event rule for device changes, pointing at:</span>
                     <span className="flex items-center gap-1.5">
                       <Mono className="truncate text-fg">{webhookUrl}</Mono>
-                      <button type="button" aria-label="Copy webhook URL" className="text-muted hover:text-fg" onClick={() => { navigator.clipboard.writeText(webhookUrl); toast.success("Webhook URL copied"); }}>
+                      <button type="button" aria-label="Copy webhook URL" className="text-muted hover:text-fg" onClick={() => copyText(webhookUrl).then(() => toast.success("Webhook URL copied"), (e) => toast.error(e instanceof Error ? e.message : String(e)))}>
                         <Copy size={13} />
                       </button>
                     </span>

@@ -32,6 +32,10 @@ struct TestResult {
     error: Option<String>,
 }
 
+/// List notification channels. Secrets show only as `has_...` flags and a
+/// shortened URL.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/notifications/channels", tag = "notifications",
     responses((status = 200, body = Vec<Channel>)))]
 async fn list_channels(State(s): State<AppState>, _p: Principal) -> ApiResult<Json<Vec<Channel>>> {
@@ -39,6 +43,8 @@ async fn list_channels(State(s): State<AppState>, _p: Principal) -> ApiResult<Js
 }
 
 /// Add a channel. It sends events from now on, not earlier ones.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/notifications/channels", tag = "notifications", request_body = ChannelInput,
     responses((status = 201, body = Channel), (status = 409, body = ErrorBody)))]
 async fn create_channel(
@@ -54,6 +60,9 @@ async fn create_channel(
     Ok((StatusCode::CREATED, Json(ch)))
 }
 
+/// One channel and its last 50 deliveries.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/notifications/channels/{id}", tag = "notifications",
     responses((status = 200, body = ChannelDetail), (status = 404, body = ErrorBody)))]
 async fn get_channel(
@@ -69,6 +78,8 @@ async fn get_channel(
 
 /// Change a channel. Omitted `url`, `signing_secret` and `smtp_password`
 /// are kept; empty ones are removed.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(put, path = "/notifications/channels/{id}", tag = "notifications", request_body = ChannelInput,
     responses((status = 200, body = Channel), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn update_channel(
@@ -91,6 +102,9 @@ async fn update_channel(
     Ok(Json(ch))
 }
 
+/// Delete a notification channel.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(delete, path = "/notifications/channels/{id}", tag = "notifications",
     responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn delete_channel(
@@ -108,6 +122,8 @@ async fn delete_channel(
 }
 
 /// Send a test message through a saved channel now.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/notifications/channels/{id}/test", tag = "notifications",
     responses((status = 200, body = TestResult), (status = 404, body = ErrorBody)))]
 async fn test_channel(

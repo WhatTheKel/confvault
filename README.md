@@ -121,7 +121,7 @@ change is recorded in the audit log. Details:
 
 Everything else is in the [reference](docs/reference.md):
 
-- [Commands](docs/reference.md#commands) and the [REST API](docs/reference.md#rest-api)
+- [Commands](docs/reference.md#commands) and the [REST API](docs/reference.md#rest-api). The web GUI also has an **API reference** page listing every endpoint, with the permission it needs and a copy-as-curl button.
 - [Inventory sources](docs/reference.md#inventory-sources): NetBox, LibreNMS, CSV, YAML, MySQL
 - [HTTPS](docs/reference.md#built-in-https), [Git export](docs/reference.md#git-export) and [notifications](docs/reference.md#notifications)
 - [Moving or backing up an installation](docs/reference.md#portable-folder)

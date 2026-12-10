@@ -53,6 +53,10 @@ async fn current(s: &AppState, p: &Principal) -> ApiResult<Secrets> {
     })
 }
 
+/// Whether backups hide passwords and keys, how many devices have possible
+/// unmasked secrets, and the last history clean-up.
+///
+/// Permission: any signed-in user. The warning count covers groups with `devices:read`.
 #[utoipa::path(get, path = "/settings/secrets", tag = "settings",
     responses((status = 200, body = Secrets)))]
 async fn get_secrets(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Secrets>> {
@@ -61,6 +65,8 @@ async fn get_secrets(State(s): State<AppState>, p: Principal) -> ApiResult<Json<
 
 /// Turn hiding of passwords and keys in backups on or off. Applies to
 /// backups from the next one on; stored history is not changed.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(put, path = "/settings/secrets", tag = "settings", request_body = SecretPolicy,
     responses((status = 200, body = Secrets)))]
 async fn set_secrets(
@@ -93,6 +99,8 @@ struct ScrubQuery {
 /// Re-apply the current secret rules to all stored history. A dry run
 /// counts and answers at once; a real run continues in the background
 /// (see `last_scrub`).
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/settings/secrets/scrub", tag = "settings", params(ScrubQuery),
     responses((status = 200, description = "Dry run result", body = ScrubReport),
               (status = 202, description = "Started", body = ScrubReport),

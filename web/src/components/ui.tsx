@@ -29,7 +29,7 @@ const variants: Record<Variant, string> = {
     "bg-bad text-white dark:text-[#1a0b0d] border border-transparent hover:opacity-90",
 };
 
-function buttonClass(variant: Variant, size: "sm" | "md", className?: string) {
+export function buttonClass(variant: Variant, size: "sm" | "md", className?: string) {
   return cx(
     "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium",
     "transition-[background-color,color,transform] duration-150 active:translate-y-px",

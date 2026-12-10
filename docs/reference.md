@@ -211,7 +211,10 @@ requests to other sites.
 
 ## REST API
 
-Base path `/api/v1`; the OpenAPI 3 document is at `/api/v1/openapi.json`.
+Base path `/api/v1`; the OpenAPI 3 document is at `/api/v1/openapi.json`. The web GUI shows it as
+the **API reference** page (`/api-docs`): every endpoint with its parameters, request and response
+fields, the permission it needs, and a copy-as-curl button. Each endpoint's description ends with a
+`Permission:` line, also in the raw document.
 `/healthz` (liveness) and `/readyz` (database reachable) need no login.
 
 | Area | Endpoints |

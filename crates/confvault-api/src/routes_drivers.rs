@@ -77,6 +77,10 @@ fn info_with(
     }
 }
 
+/// List drivers: built-in, from the drivers folder and saved in the
+/// database, with where each comes from.
+///
+/// Permission: `drivers:read`.
 #[utoipa::path(get, path = "/drivers", tag = "drivers", responses((status = 200, body = Vec<DriverInfo>)))]
 async fn list_drivers(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<DriverInfo>>> {
     p.require("drivers:read")?;
@@ -102,6 +106,9 @@ async fn detail(s: &AppState, name: &str) -> ApiResult<DriverDetail> {
     })
 }
 
+/// One driver's YAML source and where it comes from.
+///
+/// Permission: `drivers:read`.
 #[utoipa::path(get, path = "/drivers/{name}", tag = "drivers", responses((status = 200, body = DriverDetail), (status = 404, body = ErrorBody)))]
 async fn get_driver(
     State(s): State<AppState>,
@@ -129,6 +136,8 @@ fn compile(yaml: &str) -> Result<Driver, String> {
 }
 
 /// Create a driver, or save a customized copy of an existing one.
+///
+/// Permission: `drivers:write`.
 #[utoipa::path(put, path = "/drivers/{name}", tag = "drivers", request_body = DriverBody,
     responses((status = 200, body = DriverDetail), (status = 400, body = ErrorBody)))]
 async fn save_driver(
@@ -168,6 +177,8 @@ async fn save_driver(
 /// Delete a saved driver. A customized built-in or file driver reverts to the
 /// original; a driver that only exists here cannot be deleted while devices
 /// use it.
+///
+/// Permission: `drivers:write`.
 #[utoipa::path(delete, path = "/drivers/{name}", tag = "drivers",
     responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn delete_driver(
@@ -217,6 +228,8 @@ struct Validation {
 }
 
 /// Check a driver definition without saving it.
+///
+/// Permission: `drivers:read`.
 #[utoipa::path(post, path = "/drivers/validate", tag = "drivers", request_body = DriverBody,
     responses((status = 200, body = Validation)))]
 async fn validate_driver(p: Principal, Json(b): Json<DriverBody>) -> ApiResult<Json<Validation>> {
@@ -258,6 +271,8 @@ struct TestResult {
 
 /// Run a draft driver once against a device and return what it captured.
 /// Nothing is stored and the device's backup state is not changed.
+///
+/// Permission: `drivers:write`, and `devices:backup` in the device's group.
 #[utoipa::path(post, path = "/drivers/test", tag = "drivers", request_body = TestBody,
     responses((status = 200, body = TestResult), (status = 400, body = ErrorBody)))]
 async fn test_driver(

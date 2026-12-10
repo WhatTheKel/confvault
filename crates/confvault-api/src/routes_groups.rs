@@ -19,6 +19,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 
 /// Groups the caller can read devices in, with device, running and waiting
 /// counts.
+///
+/// Permission: `devices:read`. Only devices in groups the caller may read are included.
 #[utoipa::path(get, path = "/groups", tag = "devices", responses((status = 200, body = Vec<DeviceGroup>)))]
 async fn list_groups(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<DeviceGroup>>> {
     p.require("devices:read")?;
@@ -36,6 +38,8 @@ struct GroupBody {
 
 /// Set or remove a group's concurrency limit. The group need not have
 /// devices yet.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(put, path = "/groups/{name}", tag = "devices", request_body = GroupBody,
     responses((status = 200, body = DeviceGroup), (status = 400, body = ErrorBody)))]
 async fn set_group(

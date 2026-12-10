@@ -1,5 +1,6 @@
 import { Copy, Key, Plus, Warning } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, call, type Schemas } from "../api/client";
@@ -24,6 +25,7 @@ import {
   Th,
 } from "../components/ui";
 import { useCan, useMe } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { ago, datetime } from "../lib/format";
 
 type Key = Schemas["ApiKeyInfo"];
@@ -42,7 +44,15 @@ export function ApiKeys() {
     <>
       <PageHeader
         title="API keys"
-        description="For scripts and automation. Send as Authorization: Bearer <key>. A key can do at most what its owner can."
+        description={
+          <>
+            For scripts and automation. Send as Authorization: Bearer &lt;key&gt;. A key can do at most what its owner can. See the{" "}
+            <Link to="/api-docs" className="text-accent hover:underline">
+              API reference
+            </Link>{" "}
+            for every endpoint.
+          </>
+        }
         actions={
           <>
             {can("users:manage") && (
@@ -146,7 +156,7 @@ export function ApiKeys() {
               size="sm"
               icon={<Copy size={13} />}
               onClick={async () => {
-                await navigator.clipboard.writeText(token!);
+                await copyText(token!);
                 toast.success("Key copied");
               }}
             >

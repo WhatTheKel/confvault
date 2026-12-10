@@ -26,6 +26,8 @@ pub fn router() -> OpenApiRouter<AppState> {
 }
 
 /// Dashboard summary of the devices the caller can see.
+///
+/// Permission: `devices:read`. Only devices in groups the caller may read are included.
 #[utoipa::path(get, path = "/overview", tag = "devices", responses((status = 200, body = confvault_store::Overview)))]
 async fn overview(
     State(s): State<AppState>,
@@ -59,6 +61,10 @@ struct DevicePage {
     total: i64,
 }
 
+/// List devices, filtered by search text, group or status (`ok`, `failed`,
+/// `never`, `disabled`, `retired`, `secrets`), one page at a time.
+///
+/// Permission: `devices:read`. Only devices in groups the caller may read are included.
 #[utoipa::path(get, path = "/devices", tag = "devices", params(ListParams),
     responses((status = 200, body = DevicePage), (status = 403, body = ErrorBody)))]
 async fn list_devices(
@@ -153,6 +159,9 @@ async fn device_for(s: &AppState, p: &Principal, hostname: &str, perm: &str) -> 
     Ok(d)
 }
 
+/// Add a device. It is backed up as soon as a worker is free.
+///
+/// Permission: `devices:write` in the device's group.
 #[utoipa::path(post, path = "/devices", tag = "devices", request_body = NewDeviceInput,
     responses((status = 201, body = Device), (status = 400, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn create_device(
@@ -185,6 +194,9 @@ async fn create_device(
     ))
 }
 
+/// One device, with its backup status, last error and any secret warnings.
+///
+/// Permission: `devices:read` in the device's group.
 #[utoipa::path(get, path = "/devices/{hostname}", tag = "devices",
     responses((status = 200, body = Device), (status = 404, body = ErrorBody)))]
 async fn get_device(
@@ -195,6 +207,10 @@ async fn get_device(
     Ok(Json(device_for(&s, &p, &hostname, "devices:read").await?))
 }
 
+/// Change a device's address, driver, group, credential set, interval or
+/// enabled state. Devices from an inventory source are changed there.
+///
+/// Permission: `devices:write` in the device's group, and in the new group if it moves.
 #[utoipa::path(put, path = "/devices/{hostname}", tag = "devices", request_body = DeviceInput,
     responses((status = 200, body = Device), (status = 404, body = ErrorBody)))]
 async fn update_device(
@@ -248,6 +264,8 @@ async fn update_device(
 }
 
 /// Delete a device and its whole config history.
+///
+/// Permission: `devices:write` in the device's group.
 #[utoipa::path(delete, path = "/devices/{hostname}", tag = "devices", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn delete_device(
     State(s): State<AppState>,
@@ -269,6 +287,8 @@ async fn delete_device(
 }
 
 /// Back up a device as soon as a worker is free.
+///
+/// Permission: `devices:backup` in the device's group.
 #[utoipa::path(post, path = "/devices/{hostname}/backup", tag = "devices", responses((status = 202), (status = 404, body = ErrorBody), (status = 409, description = "The device is paused", body = ErrorBody)))]
 async fn trigger_backup(
     State(s): State<AppState>,
@@ -284,6 +304,8 @@ async fn trigger_backup(
 }
 
 /// Forget the pinned SSH host key (after replacing a device).
+///
+/// Permission: `devices:write` in the device's group.
 #[utoipa::path(post, path = "/devices/{hostname}/reset-host-key", tag = "devices", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn reset_host_key(
     State(s): State<AppState>,
@@ -325,6 +347,8 @@ struct ImportResult {
 /// Add or update devices from CSV (`text/csv` body). Columns:
 /// `hostname,host,driver` and optional `transport,port,group,credential`.
 /// All rows are validated before any is saved.
+///
+/// Permission: `devices:write` in each imported device's group.
 #[utoipa::path(post, path = "/devices/import", tag = "devices", request_body(content = String, content_type = "text/csv"),
     responses((status = 200, body = ImportResult), (status = 400, body = ErrorBody)))]
 async fn import_devices(
@@ -403,6 +427,10 @@ async fn import_devices(
     }))
 }
 
+/// The device's stored config versions, newest first, with lines added and
+/// removed.
+///
+/// Permission: `configs:read` in the device's group.
 #[utoipa::path(get, path = "/devices/{hostname}/versions", tag = "configs",
     responses((status = 200, body = Vec<Version>), (status = 404, body = ErrorBody)))]
 async fn list_versions(
@@ -421,6 +449,8 @@ struct VersionContent {
 }
 
 /// A stored config. Use `latest` as the version for the newest one.
+///
+/// Permission: `configs:read` in the device's group.
 #[utoipa::path(get, path = "/devices/{hostname}/versions/{version}", tag = "configs",
     params(("hostname" = String, Path), ("version" = String, Path, description = "Version number or `latest`")),
     responses((status = 200, body = VersionContent), (status = 404, body = ErrorBody)))]
@@ -460,6 +490,10 @@ struct Diff {
     unified: String,
 }
 
+/// Unified diff between two versions (`from` and `to`; default: the latest
+/// and the one before).
+///
+/// Permission: `configs:read` in the device's group.
 #[utoipa::path(get, path = "/devices/{hostname}/diff", tag = "configs", params(DiffParams),
     responses((status = 200, body = Diff), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
 async fn diff_versions(

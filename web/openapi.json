@@ -15,6 +15,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "List every user's API keys (names, permissions, last use). Key values\nare never returned.",
+        "description": "Permission: `users:manage`.",
         "operationId": "list_api_keys",
         "parameters": [
           {
@@ -47,6 +49,7 @@
           "admin"
         ],
         "summary": "Create an API key for yourself.",
+        "description": "Permission: any signed-in user. The key gets at most the creator's own permissions.",
         "operationId": "create_api_key",
         "requestBody": {
           "content": {
@@ -95,6 +98,7 @@
           "admin"
         ],
         "summary": "Revoke one of your keys (any key with users:manage).",
+        "description": "Permission: any signed-in user for their own keys; `users:manage` for anyone's.",
         "operationId": "revoke_api_key",
         "parameters": [
           {
@@ -126,6 +130,8 @@
         "tags": [
           "system"
         ],
+        "summary": "The audit log, newest first: who changed what, and when. Filter by\naction, actor or time.",
+        "description": "Permission: `audit:read`.",
         "operationId": "list_audit",
         "parameters": [
           {
@@ -211,6 +217,8 @@
         "tags": [
           "auth"
         ],
+        "summary": "Sign in with a username and password. Sets a session cookie; send the\nCSRF token from `GET /auth/me` with changes.",
+        "description": "Permission: none (public).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -261,6 +269,8 @@
         "tags": [
           "auth"
         ],
+        "summary": "Sign out and end this session.",
+        "description": "Permission: any signed-in user.",
         "operationId": "logout",
         "responses": {
           "204": {}
@@ -272,6 +282,8 @@
         "tags": [
           "auth"
         ],
+        "summary": "The signed-in user, their permissions and device groups, and the CSRF\ntoken for this session.",
+        "description": "Permission: any signed-in user.",
         "operationId": "me",
         "responses": {
           "200": {
@@ -301,6 +313,7 @@
           "auth"
         ],
         "summary": "SSO callback from the identity provider; starts a session.",
+        "description": "Permission: none (public).",
         "operationId": "oidc_callback",
         "parameters": [
           {
@@ -364,6 +377,7 @@
           "auth"
         ],
         "summary": "Start SSO: redirects the browser to the identity provider.",
+        "description": "Permission: none (public).",
         "operationId": "oidc_login",
         "parameters": [
           {
@@ -398,6 +412,7 @@
           "auth"
         ],
         "summary": "Change your own password. Signs out all your other sessions.",
+        "description": "Permission: any signed-in user.",
         "operationId": "change_password",
         "requestBody": {
           "content": {
@@ -438,6 +453,7 @@
           "auth"
         ],
         "summary": "Whether single sign-on is configured (public; used by the login page).",
+        "description": "Permission: none (public).",
         "operationId": "sso_info",
         "responses": {
           "200": {
@@ -461,6 +477,7 @@
           "auth"
         ],
         "summary": "How this request's connection to Confvault is protected.",
+        "description": "Permission: none (public).",
         "operationId": "connection",
         "responses": {
           "200": {
@@ -483,6 +500,8 @@
         "tags": [
           "credentials"
         ],
+        "summary": "List credential sets: names and usernames. Passwords are never returned.",
+        "description": "Permission: `credentials:read`.",
         "operationId": "list_credentials",
         "responses": {
           "200": {
@@ -506,6 +525,7 @@
           "credentials"
         ],
         "summary": "Create or replace a credential set. Secrets are write-only.",
+        "description": "Permission: `credentials:write`.",
         "operationId": "set_credential",
         "parameters": [
           {
@@ -545,6 +565,7 @@
           "credentials"
         ],
         "summary": "Delete a credential set; devices using it fall back to `default`.",
+        "description": "Permission: `credentials:write`.",
         "operationId": "delete_credential",
         "parameters": [
           {
@@ -575,6 +596,8 @@
         "tags": [
           "devices"
         ],
+        "summary": "List devices, filtered by search text, group or status (`ok`, `failed`,\n`never`, `disabled`, `retired`, `secrets`), one page at a time.",
+        "description": "Permission: `devices:read`. Only devices in groups the caller may read are included.",
         "operationId": "list_devices",
         "parameters": [
           {
@@ -665,6 +688,8 @@
         "tags": [
           "devices"
         ],
+        "summary": "Add a device. It is backed up as soon as a worker is free.",
+        "description": "Permission: `devices:write` in the device's group.",
         "operationId": "create_device",
         "requestBody": {
           "content": {
@@ -713,6 +738,7 @@
           "devices"
         ],
         "summary": "Add or update devices from CSV (`text/csv` body). Columns:\n`hostname,host,driver` and optional `transport,port,group,credential`.\nAll rows are validated before any is saved.",
+        "description": "Permission: `devices:write` in each imported device's group.",
         "operationId": "import_devices",
         "requestBody": {
           "content": {
@@ -751,6 +777,8 @@
         "tags": [
           "devices"
         ],
+        "summary": "One device, with its backup status, last error and any secret warnings.",
+        "description": "Permission: `devices:read` in the device's group.",
         "operationId": "get_device",
         "parameters": [
           {
@@ -787,6 +815,8 @@
         "tags": [
           "devices"
         ],
+        "summary": "Change a device's address, driver, group, credential set, interval or\nenabled state. Devices from an inventory source are changed there.",
+        "description": "Permission: `devices:write` in the device's group, and in the new group if it moves.",
         "operationId": "update_device",
         "parameters": [
           {
@@ -834,6 +864,7 @@
           "devices"
         ],
         "summary": "Delete a device and its whole config history.",
+        "description": "Permission: `devices:write` in the device's group.",
         "operationId": "delete_device",
         "parameters": [
           {
@@ -865,6 +896,7 @@
           "devices"
         ],
         "summary": "Back up a device as soon as a worker is free.",
+        "description": "Permission: `devices:backup` in the device's group.",
         "operationId": "trigger_backup",
         "parameters": [
           {
@@ -905,6 +937,8 @@
         "tags": [
           "configs"
         ],
+        "summary": "Unified diff between two versions (`from` and `to`; default: the latest\nand the one before).",
+        "description": "Permission: `configs:read` in the device's group.",
         "operationId": "diff_versions",
         "parameters": [
           {
@@ -979,6 +1013,7 @@
           "devices"
         ],
         "summary": "Forget the pinned SSH host key (after replacing a device).",
+        "description": "Permission: `devices:write` in the device's group.",
         "operationId": "reset_host_key",
         "parameters": [
           {
@@ -1009,6 +1044,8 @@
         "tags": [
           "configs"
         ],
+        "summary": "The device's stored config versions, newest first, with lines added and\nremoved.",
+        "description": "Permission: `configs:read` in the device's group.",
         "operationId": "list_versions",
         "parameters": [
           {
@@ -1051,6 +1088,7 @@
           "configs"
         ],
         "summary": "A stored config. Use `latest` as the version for the newest one.",
+        "description": "Permission: `configs:read` in the device's group.",
         "operationId": "get_version",
         "parameters": [
           {
@@ -1098,6 +1136,8 @@
         "tags": [
           "drivers"
         ],
+        "summary": "List drivers: built-in, from the drivers folder and saved in the\ndatabase, with where each comes from.",
+        "description": "Permission: `drivers:read`.",
         "operationId": "list_drivers",
         "responses": {
           "200": {
@@ -1121,6 +1161,7 @@
           "drivers"
         ],
         "summary": "Run a draft driver once against a device and return what it captured.\nNothing is stored and the device's backup state is not changed.",
+        "description": "Permission: `drivers:write`, and `devices:backup` in the device's group.",
         "operationId": "test_driver",
         "requestBody": {
           "content": {
@@ -1160,6 +1201,7 @@
           "drivers"
         ],
         "summary": "Check a driver definition without saving it.",
+        "description": "Permission: `drivers:read`.",
         "operationId": "validate_driver",
         "requestBody": {
           "content": {
@@ -1189,6 +1231,8 @@
         "tags": [
           "drivers"
         ],
+        "summary": "One driver's YAML source and where it comes from.",
+        "description": "Permission: `drivers:read`.",
         "operationId": "get_driver",
         "parameters": [
           {
@@ -1226,6 +1270,7 @@
           "drivers"
         ],
         "summary": "Create a driver, or save a customized copy of an existing one.",
+        "description": "Permission: `drivers:write`.",
         "operationId": "save_driver",
         "parameters": [
           {
@@ -1273,6 +1318,7 @@
           "drivers"
         ],
         "summary": "Delete a saved driver. A customized built-in or file driver reverts to the\noriginal; a driver that only exists here cannot be deleted while devices\nuse it.",
+        "description": "Permission: `drivers:write`.",
         "operationId": "delete_driver",
         "parameters": [
           {
@@ -1313,6 +1359,7 @@
           "devices"
         ],
         "summary": "Groups the caller can read devices in, with device, running and waiting\ncounts.",
+        "description": "Permission: `devices:read`. Only devices in groups the caller may read are included.",
         "operationId": "list_groups",
         "responses": {
           "200": {
@@ -1336,6 +1383,7 @@
           "devices"
         ],
         "summary": "Set or remove a group's concurrency limit. The group need not have\ndevices yet.",
+        "description": "Permission: `settings:write`.",
         "operationId": "set_group",
         "parameters": [
           {
@@ -1384,6 +1432,8 @@
         "tags": [
           "notifications"
         ],
+        "summary": "List notification channels. Secrets show only as `has_...` flags and a\nshortened URL.",
+        "description": "Permission: any signed-in user.",
         "operationId": "list_channels",
         "responses": {
           "200": {
@@ -1405,6 +1455,7 @@
           "notifications"
         ],
         "summary": "Add a channel. It sends events from now on, not earlier ones.",
+        "description": "Permission: `settings:write`.",
         "operationId": "create_channel",
         "requestBody": {
           "content": {
@@ -1443,6 +1494,8 @@
         "tags": [
           "notifications"
         ],
+        "summary": "One channel and its last 50 deliveries.",
+        "description": "Permission: any signed-in user.",
         "operationId": "get_channel",
         "parameters": [
           {
@@ -1481,6 +1534,7 @@
           "notifications"
         ],
         "summary": "Change a channel. Omitted `url`, `signing_secret` and `smtp_password`\nare kept; empty ones are removed.",
+        "description": "Permission: `settings:write`.",
         "operationId": "update_channel",
         "parameters": [
           {
@@ -1537,6 +1591,8 @@
         "tags": [
           "notifications"
         ],
+        "summary": "Delete a notification channel.",
+        "description": "Permission: `settings:write`.",
         "operationId": "delete_channel",
         "parameters": [
           {
@@ -1569,6 +1625,7 @@
           "notifications"
         ],
         "summary": "Send a test message through a saved channel now.",
+        "description": "Permission: `settings:write`.",
         "operationId": "test_channel",
         "parameters": [
           {
@@ -1609,6 +1666,7 @@
           "devices"
         ],
         "summary": "Dashboard summary of the devices the caller can see.",
+        "description": "Permission: `devices:read`. Only devices in groups the caller may read are included.",
         "operationId": "overview",
         "responses": {
           "200": {
@@ -1629,6 +1687,7 @@
           "admin"
         ],
         "summary": "Every permission that can be put in a role.",
+        "description": "Permission: any signed-in user.",
         "operationId": "list_permissions",
         "responses": {
           "200": {
@@ -1651,6 +1710,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "List roles, built-in and custom, with their permissions and device\ngroups.",
+        "description": "Permission: `users:manage`.",
         "operationId": "list_roles",
         "responses": {
           "200": {
@@ -1671,6 +1732,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "Create a custom role from permissions (see `GET /permissions`),\noptionally limited to device groups.",
+        "description": "Permission: `users:manage`.",
         "operationId": "create_role",
         "requestBody": {
           "content": {
@@ -1710,6 +1773,7 @@
           "admin"
         ],
         "summary": "Change a custom role (built-in roles are read-only).",
+        "description": "Permission: `users:manage`.",
         "operationId": "update_role",
         "parameters": [
           {
@@ -1757,6 +1821,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "Delete a custom role. Built-in roles can't be deleted.",
+        "description": "Permission: `users:manage`.",
         "operationId": "delete_role",
         "parameters": [
           {
@@ -1788,6 +1854,8 @@
         "tags": [
           "settings"
         ],
+        "summary": "Git export settings, the SSH public key to add as a deploy key, and the\nlast export's status.",
+        "description": "Permission: any signed-in user.",
         "operationId": "get_git",
         "responses": {
           "200": {
@@ -1805,6 +1873,8 @@
         "tags": [
           "settings"
         ],
+        "summary": "Change the Git export settings. An omitted `https_token` keeps the saved\none.",
+        "description": "Permission: `settings:write`.",
         "operationId": "set_git",
         "requestBody": {
           "content": {
@@ -1844,6 +1914,7 @@
           "settings"
         ],
         "summary": "Forget the SSH remote's recorded host key and trust the one it presents\nnext (after the Git server was reinstalled or moved).",
+        "description": "Permission: `settings:write`.",
         "operationId": "forget_host_key",
         "responses": {
           "200": {
@@ -1864,6 +1935,7 @@
           "settings"
         ],
         "summary": "Export now, in the background; watch `status` in `GET /settings/git`.",
+        "description": "Permission: `settings:write`.",
         "operationId": "run_git",
         "responses": {
           "202": {},
@@ -1885,6 +1957,7 @@
           "settings"
         ],
         "summary": "Create a new SSH deploy key, replacing the old one (which stops working\nonce removed from the Git server).",
+        "description": "Permission: `settings:write`.",
         "operationId": "new_ssh_key",
         "responses": {
           "200": {
@@ -1904,6 +1977,8 @@
         "tags": [
           "settings"
         ],
+        "summary": "The retention policy, the last prune's report and when the next one may\nrun.",
+        "description": "Permission: any signed-in user.",
         "operationId": "get_retention",
         "responses": {
           "200": {
@@ -1922,6 +1997,7 @@
           "settings"
         ],
         "summary": "Replace the retention policy. Workers apply it at their next prune.",
+        "description": "Permission: `settings:write`.",
         "operationId": "set_retention",
         "requestBody": {
           "content": {
@@ -1961,6 +2037,7 @@
           "settings"
         ],
         "summary": "Count what a policy would remove right now, without changing anything.",
+        "description": "Permission: `settings:write`.",
         "operationId": "preview_retention",
         "requestBody": {
           "content": {
@@ -2000,6 +2077,7 @@
           "settings"
         ],
         "summary": "Apply the saved policy now.",
+        "description": "Permission: `settings:write`.",
         "operationId": "run_retention",
         "responses": {
           "200": {
@@ -2028,6 +2106,8 @@
         "tags": [
           "settings"
         ],
+        "summary": "Whether backups hide passwords and keys, how many devices have possible\nunmasked secrets, and the last history clean-up.",
+        "description": "Permission: any signed-in user. The warning count covers groups with `devices:read`.",
         "operationId": "get_secrets",
         "responses": {
           "200": {
@@ -2046,6 +2126,7 @@
           "settings"
         ],
         "summary": "Turn hiding of passwords and keys in backups on or off. Applies to\nbackups from the next one on; stored history is not changed.",
+        "description": "Permission: `settings:write`.",
         "operationId": "set_secrets",
         "requestBody": {
           "content": {
@@ -2076,6 +2157,7 @@
           "settings"
         ],
         "summary": "Re-apply the current secret rules to all stored history. A dry run\ncounts and answers at once; a real run continues in the background\n(see `last_scrub`).",
+        "description": "Permission: `settings:write`.",
         "operationId": "scrub_secrets",
         "parameters": [
           {
@@ -2126,6 +2208,8 @@
         "tags": [
           "sources"
         ],
+        "summary": "List inventory sources and their last sync.",
+        "description": "Permission: `sources:read`.",
         "operationId": "list_sources",
         "responses": {
           "200": {
@@ -2146,6 +2230,8 @@
         "tags": [
           "sources"
         ],
+        "summary": "Add an inventory source (NetBox, LibreNMS, CSV, YAML or MySQL). It syncs\nwhen a worker is free.",
+        "description": "Permission: `sources:write`.",
         "operationId": "create_source",
         "requestBody": {
           "content": {
@@ -2193,6 +2279,8 @@
         "tags": [
           "sources"
         ],
+        "summary": "One inventory source, with its settings and last sync report.",
+        "description": "Permission: `sources:read`.",
         "operationId": "get_source",
         "parameters": [
           {
@@ -2230,6 +2318,8 @@
         "tags": [
           "sources"
         ],
+        "summary": "Change an inventory source. Omitted secrets keep their saved values.",
+        "description": "Permission: `sources:write`.",
         "operationId": "update_source",
         "parameters": [
           {
@@ -2287,6 +2377,7 @@
           "sources"
         ],
         "summary": "Delete a source. Its devices are kept and become locally managed.",
+        "description": "Permission: `sources:write`.",
         "operationId": "delete_source",
         "parameters": [
           {
@@ -2319,6 +2410,7 @@
           "sources"
         ],
         "summary": "Fetch the source now and report what a sync would change, without\nchanging anything.",
+        "description": "Permission: `sources:read`.",
         "operationId": "preview_source",
         "parameters": [
           {
@@ -2368,6 +2460,7 @@
           "sources"
         ],
         "summary": "Sync as soon as a worker is free. The report appears on the source.",
+        "description": "Permission: `sources:write`.",
         "operationId": "sync_source",
         "parameters": [
           {
@@ -2400,6 +2493,7 @@
           "sources"
         ],
         "summary": "Webhook for NetBox event rules: any device change schedules a sync of\nthis source within 10 seconds (bursts are coalesced). Requires a webhook\nsecret on the source; the body must be signed with it (NetBox's\n`X-Hook-Signature`, HMAC-SHA512 hex). No login needed.",
+        "description": "Permission: none; the request must be signed with the source's webhook secret.",
         "operationId": "source_webhook",
         "parameters": [
           {
@@ -2453,6 +2547,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "How groups from the identity provider map to Confvault roles.",
+        "description": "Permission: `users:manage`.",
         "operationId": "get_sso_mappings",
         "responses": {
           "200": {
@@ -2474,6 +2570,7 @@
           "admin"
         ],
         "summary": "Replace all mappings. Applied to each user at their next SSO login.",
+        "description": "Permission: `users:manage`.",
         "operationId": "set_sso_mappings",
         "requestBody": {
           "content": {
@@ -2518,6 +2615,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "List users with their roles and whether they sign in locally or with\nSSO.",
+        "description": "Permission: `users:manage`.",
         "operationId": "list_users",
         "responses": {
           "200": {
@@ -2538,6 +2637,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "Create a local user with a password and roles.",
+        "description": "Permission: `users:manage`.",
         "operationId": "create_user",
         "requestBody": {
           "content": {
@@ -2585,6 +2686,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "One user, with roles and sign-in details.",
+        "description": "Permission: `users:manage`.",
         "operationId": "get_user",
         "parameters": [
           {
@@ -2622,6 +2725,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "Delete a user. The last administrator can't be deleted.",
+        "description": "Permission: `users:manage`.",
         "operationId": "delete_user",
         "parameters": [
           {
@@ -2660,6 +2765,8 @@
         "tags": [
           "admin"
         ],
+        "summary": "Change a user's display name, roles, password or enabled state. Only the\nfields sent are changed. Disabling a user ends their sessions.",
+        "description": "Permission: `users:manage`.",
         "operationId": "update_user",
         "parameters": [
           {
@@ -2719,6 +2826,7 @@
           "system"
         ],
         "summary": "The running Confvault version (public; shown on the login page).",
+        "description": "Permission: none (public).",
         "operationId": "version_info",
         "responses": {
           "200": {
@@ -5114,7 +5222,7 @@
     },
     {
       "name": "settings",
-      "description": "Retention policy, pruning and Git export"
+      "description": "Retention, Git export, passwords in backups and device group limits"
     },
     {
       "name": "notifications",

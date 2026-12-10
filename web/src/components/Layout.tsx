@@ -23,6 +23,7 @@ import {
   type Icon,
   Password,
   LockKey,
+  BookOpen,
   List,
   X,
 } from "@phosphor-icons/react";
@@ -47,6 +48,7 @@ const ADMIN: Item[] = [
   { to: "/admin/users", label: "Users", icon: UsersThree, perm: "users:manage" },
   { to: "/admin/roles", label: "Roles", icon: ShieldCheck, perm: "users:manage" },
   { to: "/admin/api-keys", label: "API keys", icon: Key, perm: "" },
+  { to: "/api-docs", label: "API reference", icon: BookOpen, perm: "" },
   { to: "/admin/sso", label: "Single sign-on", icon: Fingerprint, perm: "users:manage" },
   { to: "/audit", label: "Audit log", icon: ClipboardText, perm: "audit:read" },
   { to: "/drivers", label: "Drivers", icon: Cpu, perm: "drivers:read" },

@@ -124,7 +124,7 @@ impl AppState {
         (name = "sources", description = "Inventory sources (NetBox, LibreNMS, CSV, YAML, MySQL)"),
         (name = "admin", description = "Users, roles, SSO mappings and API keys"),
         (name = "drivers", description = "Device drivers: built-in, from files, or saved here"),
-        (name = "settings", description = "Retention policy, pruning and Git export"),
+        (name = "settings", description = "Retention, Git export, passwords in backups and device group limits"),
         (name = "notifications", description = "Alerts by email, Slack, Teams or webhook"),
         (name = "system", description = "Health and audit log"),
     )

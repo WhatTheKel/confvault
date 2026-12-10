@@ -92,6 +92,10 @@ pub async fn start_session(
     Ok(jar.add(session_cookie(state, token)))
 }
 
+/// Sign in with a username and password. Sets a session cookie; send the
+/// CSRF token from `GET /auth/me` with changes.
+///
+/// Permission: none (public).
 #[utoipa::path(post, path = "/auth/login", tag = "auth", request_body = LoginRequest, security(()),
     responses((status = 200, body = Me), (status = 401, body = ErrorBody), (status = 429, body = ErrorBody)))]
 async fn login(
@@ -175,6 +179,9 @@ async fn login(
     ))
 }
 
+/// Sign out and end this session.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(post, path = "/auth/logout", tag = "auth", responses((status = 204)))]
 async fn logout(
     State(s): State<AppState>,
@@ -188,6 +195,10 @@ async fn logout(
     Ok((jar.remove(removal_cookie(&s)), StatusCode::NO_CONTENT))
 }
 
+/// The signed-in user, their permissions and device groups, and the CSRF
+/// token for this session.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/auth/me", tag = "auth", responses((status = 200, body = Me), (status = 401, body = ErrorBody)))]
 async fn me(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Me>> {
     Ok(Json(Me {
@@ -204,6 +215,8 @@ pub struct ChangePassword {
 }
 
 /// Change your own password. Signs out all your other sessions.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(post, path = "/auth/password", tag = "auth", request_body = ChangePassword,
     responses((status = 204), (status = 400, body = ErrorBody), (status = 403, body = ErrorBody)))]
 async fn change_password(
@@ -260,6 +273,8 @@ pub struct VersionInfo {
 }
 
 /// The running Confvault version (public; shown on the login page).
+///
+/// Permission: none (public).
 #[utoipa::path(get, path = "/version", tag = "system", security(()), responses((status = 200, body = VersionInfo)))]
 async fn version_info() -> Json<VersionInfo> {
     Json(VersionInfo {
@@ -277,6 +292,8 @@ pub struct SsoInfo {
 }
 
 /// Whether single sign-on is configured (public; used by the login page).
+///
+/// Permission: none (public).
 #[utoipa::path(get, path = "/auth/sso", tag = "auth", security(()), responses((status = 200, body = SsoInfo)))]
 async fn sso_info(State(s): State<AppState>) -> Json<SsoInfo> {
     Json(match &s.cfg.oidc {
@@ -307,6 +324,8 @@ struct Connection {
 }
 
 /// How this request's connection to Confvault is protected.
+///
+/// Permission: none (public).
 #[utoipa::path(get, path = "/connection", tag = "auth", security(()),
     responses((status = 200, body = Connection)))]
 async fn connection(tls: Option<axum::Extension<crate::tls::TlsInfo>>) -> Json<Connection> {

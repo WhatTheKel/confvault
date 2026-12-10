@@ -32,6 +32,7 @@ import {
   cx,
 } from "../components/ui";
 import { useCan } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { ago, bytes, datetime, duration, every, num } from "../lib/format";
 import { StatusBadge } from "./Devices";
 
@@ -434,7 +435,7 @@ function ConfigView({ hostname, seq }: { hostname: string; seq: number }) {
             icon={<Copy size={13} />}
             disabled={!q.data}
             onClick={async () => {
-              await navigator.clipboard.writeText(q.data!.content);
+              await copyText(q.data!.content);
               toast.success("Configuration copied");
             }}
           >

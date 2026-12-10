@@ -46,6 +46,10 @@ fn check(p: &RetentionPolicy) -> ApiResult<()> {
     p.validate().map_err(ApiError::bad_request)
 }
 
+/// The retention policy, the last prune's report and when the next one may
+/// run.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/settings/retention", tag = "settings",
     responses((status = 200, body = Retention)))]
 async fn get_retention(State(s): State<AppState>, _p: Principal) -> ApiResult<Json<Retention>> {
@@ -53,6 +57,8 @@ async fn get_retention(State(s): State<AppState>, _p: Principal) -> ApiResult<Js
 }
 
 /// Replace the retention policy. Workers apply it at their next prune.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(put, path = "/settings/retention", tag = "settings", request_body = RetentionPolicy,
     responses((status = 200, body = Retention), (status = 400, body = ErrorBody)))]
 async fn set_retention(
@@ -77,6 +83,8 @@ async fn set_retention(
 }
 
 /// Count what a policy would remove right now, without changing anything.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/settings/retention/preview", tag = "settings", request_body = RetentionPolicy,
     responses((status = 200, body = PruneReport), (status = 400, body = ErrorBody)))]
 async fn preview_retention(
@@ -90,6 +98,8 @@ async fn preview_retention(
 }
 
 /// Apply the saved policy now.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/settings/retention/run", tag = "settings",
     responses((status = 200, body = PruneReport), (status = 409, body = ErrorBody)))]
 async fn run_retention(State(s): State<AppState>, p: Principal) -> ApiResult<Json<PruneReport>> {

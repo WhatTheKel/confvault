@@ -98,12 +98,19 @@ impl SourceBody {
     }
 }
 
+/// List inventory sources and their last sync.
+///
+/// Permission: `sources:read`.
 #[utoipa::path(get, path = "/sources", tag = "sources", responses((status = 200, body = Vec<Source>)))]
 async fn list_sources(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<Source>>> {
     p.require("sources:read")?;
     Ok(Json(s.store.list_sources().await?))
 }
 
+/// Add an inventory source (NetBox, LibreNMS, CSV, YAML or MySQL). It syncs
+/// when a worker is free.
+///
+/// Permission: `sources:write`.
 #[utoipa::path(post, path = "/sources", tag = "sources", request_body = SourceBody,
     responses((status = 201, body = Source), (status = 400, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn create_source(
@@ -124,6 +131,9 @@ async fn create_source(
     Ok((StatusCode::CREATED, Json(src)))
 }
 
+/// One inventory source, with its settings and last sync report.
+///
+/// Permission: `sources:read`.
 #[utoipa::path(get, path = "/sources/{id}", tag = "sources", responses((status = 200, body = Source), (status = 404, body = ErrorBody)))]
 async fn get_source(
     State(s): State<AppState>,
@@ -134,6 +144,9 @@ async fn get_source(
     Ok(Json(s.store.source(id).await?))
 }
 
+/// Change an inventory source. Omitted secrets keep their saved values.
+///
+/// Permission: `sources:write`.
 #[utoipa::path(put, path = "/sources/{id}", tag = "sources", request_body = SourceBody,
     responses((status = 200, body = Source), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody)))]
 async fn update_source(
@@ -158,6 +171,8 @@ async fn update_source(
 }
 
 /// Delete a source. Its devices are kept and become locally managed.
+///
+/// Permission: `sources:write`.
 #[utoipa::path(delete, path = "/sources/{id}", tag = "sources", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn delete_source(
     State(s): State<AppState>,
@@ -178,6 +193,8 @@ async fn delete_source(
 }
 
 /// Sync as soon as a worker is free. The report appears on the source.
+///
+/// Permission: `sources:write`.
 #[utoipa::path(post, path = "/sources/{id}/sync", tag = "sources", responses((status = 202), (status = 404, body = ErrorBody)))]
 async fn sync_source(
     State(s): State<AppState>,
@@ -195,6 +212,8 @@ async fn sync_source(
 
 /// Fetch the source now and report what a sync would change, without
 /// changing anything.
+///
+/// Permission: `sources:read`.
 #[utoipa::path(post, path = "/sources/{id}/preview", tag = "sources",
     responses((status = 200, body = SyncReport), (status = 409, body = ErrorBody), (status = 502, body = ErrorBody)))]
 async fn preview_source(
@@ -226,6 +245,8 @@ async fn preview_source(
 /// this source within 10 seconds (bursts are coalesced). Requires a webhook
 /// secret on the source; the body must be signed with it (NetBox's
 /// `X-Hook-Signature`, HMAC-SHA512 hex). No login needed.
+///
+/// Permission: none; the request must be signed with the source's webhook secret.
 #[utoipa::path(post, path = "/sources/{id}/webhook", tag = "sources", security(()), request_body(content = Object, content_type = "application/json"),
     responses((status = 202), (status = 401, body = ErrorBody), (status = 404, body = ErrorBody)))]
 async fn source_webhook(

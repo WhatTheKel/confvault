@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api, call, type Schemas } from "../api/client";
 import { Badge, Button, Confirm, ErrorNote, Facts, Field, Input, Mono, PageHeader, Panel, PanelHeader, Skeleton, Switch, cx } from "../components/ui";
 import { useCan } from "../lib/auth";
+import { copyText } from "../lib/clipboard";
 import { ago, datetime, num } from "../lib/format";
 
 type View = Schemas["GitExport"];
@@ -192,7 +193,7 @@ export function GitExport() {
                         variant="ghost"
                         icon={<Copy size={14} />}
                         onClick={async () => {
-                          await navigator.clipboard.writeText(saved.ssh_public_key!);
+                          await copyText(saved.ssh_public_key!);
                           toast.success("Public key copied");
                         }}
                       >

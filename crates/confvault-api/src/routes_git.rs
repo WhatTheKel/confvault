@@ -61,12 +61,20 @@ async fn current(s: &AppState) -> ApiResult<GitExport> {
     })
 }
 
+/// Git export settings, the SSH public key to add as a deploy key, and the
+/// last export's status.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/settings/git", tag = "settings",
     responses((status = 200, body = GitExport)))]
 async fn get_git(State(s): State<AppState>, _p: Principal) -> ApiResult<Json<GitExport>> {
     Ok(Json(current(&s).await?))
 }
 
+/// Change the Git export settings. An omitted `https_token` keeps the saved
+/// one.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(put, path = "/settings/git", tag = "settings", request_body = GitExportUpdate,
     responses((status = 200, body = GitExport), (status = 400, body = ErrorBody)))]
 async fn set_git(
@@ -121,6 +129,8 @@ async fn set_git(
 
 /// Create a new SSH deploy key, replacing the old one (which stops working
 /// once removed from the Git server).
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/settings/git/ssh-key", tag = "settings",
     responses((status = 200, body = GitExport)))]
 async fn new_ssh_key(State(s): State<AppState>, p: Principal) -> ApiResult<Json<GitExport>> {
@@ -142,6 +152,8 @@ async fn new_ssh_key(State(s): State<AppState>, p: Principal) -> ApiResult<Json<
 
 /// Forget the SSH remote's recorded host key and trust the one it presents
 /// next (after the Git server was reinstalled or moved).
+///
+/// Permission: `settings:write`.
 #[utoipa::path(delete, path = "/settings/git/host-key", tag = "settings",
     responses((status = 200, body = GitExport)))]
 async fn forget_host_key(State(s): State<AppState>, p: Principal) -> ApiResult<Json<GitExport>> {
@@ -157,6 +169,8 @@ async fn forget_host_key(State(s): State<AppState>, p: Principal) -> ApiResult<J
 }
 
 /// Export now, in the background; watch `status` in `GET /settings/git`.
+///
+/// Permission: `settings:write`.
 #[utoipa::path(post, path = "/settings/git/run", tag = "settings",
     responses((status = 202), (status = 409, body = ErrorBody)))]
 async fn run_git(State(s): State<AppState>, p: Principal) -> ApiResult<StatusCode> {

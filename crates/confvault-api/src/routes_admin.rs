@@ -46,6 +46,9 @@ async fn sqlx_ping(s: &AppState) -> bool {
 
 // ---------- credentials ----------
 
+/// List credential sets: names and usernames. Passwords are never returned.
+///
+/// Permission: `credentials:read`.
 #[utoipa::path(get, path = "/credentials", tag = "credentials", responses((status = 200, body = Vec<CredentialInfo>)))]
 async fn list_credentials(
     State(s): State<AppState>,
@@ -63,6 +66,8 @@ struct CredentialInput {
 }
 
 /// Create or replace a credential set. Secrets are write-only.
+///
+/// Permission: `credentials:write`.
 #[utoipa::path(put, path = "/credentials/{name}", tag = "credentials", request_body = CredentialInput,
     responses((status = 204), (status = 400, body = ErrorBody)))]
 async fn set_credential(
@@ -96,6 +101,8 @@ async fn set_credential(
 }
 
 /// Delete a credential set; devices using it fall back to `default`.
+///
+/// Permission: `credentials:write`.
 #[utoipa::path(delete, path = "/credentials/{name}", tag = "credentials", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn delete_credential(
     State(s): State<AppState>,
@@ -121,6 +128,8 @@ struct PermissionDto {
 }
 
 /// Every permission that can be put in a role.
+///
+/// Permission: any signed-in user.
 #[utoipa::path(get, path = "/permissions", tag = "admin", responses((status = 200, body = Vec<PermissionDto>)))]
 async fn list_permissions(_p: Principal) -> Json<Vec<PermissionDto>> {
     Json(
@@ -137,6 +146,10 @@ async fn list_permissions(_p: Principal) -> Json<Vec<PermissionDto>> {
 
 // ---------- roles ----------
 
+/// List roles, built-in and custom, with their permissions and device
+/// groups.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(get, path = "/roles", tag = "admin", responses((status = 200, body = Vec<Role>)))]
 async fn list_roles(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<Role>>> {
     p.require("users:manage")?;
@@ -164,6 +177,10 @@ fn check_role(r: &RoleInput) -> ApiResult<()> {
     Ok(())
 }
 
+/// Create a custom role from permissions (see `GET /permissions`),
+/// optionally limited to device groups.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(post, path = "/roles", tag = "admin", request_body = RoleInput,
     responses((status = 201, body = Role), (status = 409, body = ErrorBody)))]
 async fn create_role(
@@ -187,6 +204,8 @@ async fn create_role(
 }
 
 /// Change a custom role (built-in roles are read-only).
+///
+/// Permission: `users:manage`.
 #[utoipa::path(put, path = "/roles/{id}", tag = "admin", request_body = RoleInput,
     responses((status = 200, body = Role), (status = 404, body = ErrorBody)))]
 async fn update_role(
@@ -217,6 +236,9 @@ async fn update_role(
     Ok(Json(role))
 }
 
+/// Delete a custom role. Built-in roles can't be deleted.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(delete, path = "/roles/{id}", tag = "admin", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn delete_role(
     State(s): State<AppState>,
@@ -255,6 +277,10 @@ async fn guard_last_admin_role(s: &AppState, role_id: i64) -> ApiResult<()> {
 
 // ---------- users ----------
 
+/// List users with their roles and whether they sign in locally or with
+/// SSO.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(get, path = "/users", tag = "admin", responses((status = 200, body = Vec<User>)))]
 async fn list_users(State(s): State<AppState>, p: Principal) -> ApiResult<Json<Vec<User>>> {
     p.require("users:manage")?;
@@ -282,6 +308,9 @@ async fn hash_password(pw: String) -> ApiResult<String> {
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal error"))
 }
 
+/// Create a local user with a password and roles.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(post, path = "/users", tag = "admin", request_body = NewUser,
     responses((status = 201, body = User), (status = 400, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn create_user(
@@ -316,6 +345,9 @@ async fn create_user(
     Ok((StatusCode::CREATED, Json(s.store.user(id).await?)))
 }
 
+/// One user, with roles and sign-in details.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(get, path = "/users/{id}", tag = "admin", responses((status = 200, body = User), (status = 404, body = ErrorBody)))]
 async fn get_user(
     State(s): State<AppState>,
@@ -359,6 +391,10 @@ async fn keep_an_admin(s: &AppState, target: i64, loses_admin: bool) -> ApiResul
     Ok(())
 }
 
+/// Change a user's display name, roles, password or enabled state. Only the
+/// fields sent are changed. Disabling a user ends their sessions.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(patch, path = "/users/{id}", tag = "admin", request_body = UserUpdate,
     responses((status = 200, body = User), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn update_user(
@@ -416,6 +452,9 @@ async fn update_user(
     Ok(Json(s.store.user(id).await?))
 }
 
+/// Delete a user. The last administrator can't be deleted.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(delete, path = "/users/{id}", tag = "admin", responses((status = 204), (status = 404, body = ErrorBody), (status = 409, body = ErrorBody)))]
 async fn delete_user(
     State(s): State<AppState>,
@@ -437,6 +476,9 @@ async fn delete_user(
 
 // ---------- SSO group mappings ----------
 
+/// How groups from the identity provider map to Confvault roles.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(get, path = "/sso/group-mappings", tag = "admin", responses((status = 200, body = Vec<SsoGroupMapping>)))]
 async fn get_sso_mappings(
     State(s): State<AppState>,
@@ -455,6 +497,8 @@ struct MappingInput {
 }
 
 /// Replace all mappings. Applied to each user at their next SSO login.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(put, path = "/sso/group-mappings", tag = "admin", request_body = Vec<MappingInput>,
     responses((status = 200, body = Vec<SsoGroupMapping>), (status = 404, body = ErrorBody)))]
 async fn set_sso_mappings(
@@ -489,6 +533,10 @@ struct KeyListParams {
     all: bool,
 }
 
+/// List every user's API keys (names, permissions, last use). Key values
+/// are never returned.
+///
+/// Permission: `users:manage`.
 #[utoipa::path(get, path = "/api-keys", tag = "admin", params(KeyListParams), responses((status = 200, body = Vec<ApiKeyInfo>)))]
 async fn list_api_keys(
     State(s): State<AppState>,
@@ -522,6 +570,8 @@ struct CreatedApiKey {
 }
 
 /// Create an API key for yourself.
+///
+/// Permission: any signed-in user. The key gets at most the creator's own permissions.
 #[utoipa::path(post, path = "/api-keys", tag = "admin", request_body = NewApiKey,
     responses((status = 201, body = CreatedApiKey), (status = 400, body = ErrorBody), (status = 403, body = ErrorBody)))]
 async fn create_api_key(
@@ -580,6 +630,8 @@ async fn create_api_key(
 }
 
 /// Revoke one of your keys (any key with users:manage).
+///
+/// Permission: any signed-in user for their own keys; `users:manage` for anyone's.
 #[utoipa::path(delete, path = "/api-keys/{id}", tag = "admin", responses((status = 204), (status = 404, body = ErrorBody)))]
 async fn revoke_api_key(
     State(s): State<AppState>,
@@ -612,6 +664,10 @@ struct AuditParams {
     limit: Option<i64>,
 }
 
+/// The audit log, newest first: who changed what, and when. Filter by
+/// action, actor or time.
+///
+/// Permission: `audit:read`.
 #[utoipa::path(get, path = "/audit", tag = "system", params(AuditParams), responses((status = 200, body = Vec<AuditRecord>)))]
 async fn list_audit(
     State(s): State<AppState>,

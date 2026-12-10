@@ -11,9 +11,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List every user's API keys (names, permissions, last use). Key values
+         *     are never returned.
+         * @description Permission: `users:manage`.
+         */
         get: operations["list_api_keys"];
         put?: never;
-        /** Create an API key for yourself. */
+        /**
+         * Create an API key for yourself.
+         * @description Permission: any signed-in user. The key gets at most the creator's own permissions.
+         */
         post: operations["create_api_key"];
         delete?: never;
         options?: never;
@@ -31,7 +39,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke one of your keys (any key with users:manage). */
+        /**
+         * Revoke one of your keys (any key with users:manage).
+         * @description Permission: any signed-in user for their own keys; `users:manage` for anyone's.
+         */
         delete: operations["revoke_api_key"];
         options?: never;
         head?: never;
@@ -45,6 +56,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The audit log, newest first: who changed what, and when. Filter by
+         *     action, actor or time.
+         * @description Permission: `audit:read`.
+         */
         get: operations["list_audit"];
         put?: never;
         post?: never;
@@ -63,6 +79,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Sign in with a username and password. Sets a session cookie; send the
+         *     CSRF token from `GET /auth/me` with changes.
+         * @description Permission: none (public).
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -79,6 +100,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Sign out and end this session.
+         * @description Permission: any signed-in user.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -93,6 +118,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The signed-in user, their permissions and device groups, and the CSRF
+         *     token for this session.
+         * @description Permission: any signed-in user.
+         */
         get: operations["me"];
         put?: never;
         post?: never;
@@ -109,7 +139,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** SSO callback from the identity provider; starts a session. */
+        /**
+         * SSO callback from the identity provider; starts a session.
+         * @description Permission: none (public).
+         */
         get: operations["oidc_callback"];
         put?: never;
         post?: never;
@@ -126,7 +159,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start SSO: redirects the browser to the identity provider. */
+        /**
+         * Start SSO: redirects the browser to the identity provider.
+         * @description Permission: none (public).
+         */
         get: operations["oidc_login"];
         put?: never;
         post?: never;
@@ -145,7 +181,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Change your own password. Signs out all your other sessions. */
+        /**
+         * Change your own password. Signs out all your other sessions.
+         * @description Permission: any signed-in user.
+         */
         post: operations["change_password"];
         delete?: never;
         options?: never;
@@ -160,7 +199,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether single sign-on is configured (public; used by the login page). */
+        /**
+         * Whether single sign-on is configured (public; used by the login page).
+         * @description Permission: none (public).
+         */
         get: operations["sso_info"];
         put?: never;
         post?: never;
@@ -177,7 +219,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How this request's connection to Confvault is protected. */
+        /**
+         * How this request's connection to Confvault is protected.
+         * @description Permission: none (public).
+         */
         get: operations["connection"];
         put?: never;
         post?: never;
@@ -194,6 +239,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List credential sets: names and usernames. Passwords are never returned.
+         * @description Permission: `credentials:read`.
+         */
         get: operations["list_credentials"];
         put?: never;
         post?: never;
@@ -211,10 +260,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Create or replace a credential set. Secrets are write-only. */
+        /**
+         * Create or replace a credential set. Secrets are write-only.
+         * @description Permission: `credentials:write`.
+         */
         put: operations["set_credential"];
         post?: never;
-        /** Delete a credential set; devices using it fall back to `default`. */
+        /**
+         * Delete a credential set; devices using it fall back to `default`.
+         * @description Permission: `credentials:write`.
+         */
         delete: operations["delete_credential"];
         options?: never;
         head?: never;
@@ -228,8 +283,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List devices, filtered by search text, group or status (`ok`, `failed`,
+         *     `never`, `disabled`, `retired`, `secrets`), one page at a time.
+         * @description Permission: `devices:read`. Only devices in groups the caller may read are included.
+         */
         get: operations["list_devices"];
         put?: never;
+        /**
+         * Add a device. It is backed up as soon as a worker is free.
+         * @description Permission: `devices:write` in the device's group.
+         */
         post: operations["create_device"];
         delete?: never;
         options?: never;
@@ -250,6 +314,7 @@ export interface paths {
          * Add or update devices from CSV (`text/csv` body). Columns:
          *     `hostname,host,driver` and optional `transport,port,group,credential`.
          *     All rows are validated before any is saved.
+         * @description Permission: `devices:write` in each imported device's group.
          */
         post: operations["import_devices"];
         delete?: never;
@@ -265,10 +330,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * One device, with its backup status, last error and any secret warnings.
+         * @description Permission: `devices:read` in the device's group.
+         */
         get: operations["get_device"];
+        /**
+         * Change a device's address, driver, group, credential set, interval or
+         *     enabled state. Devices from an inventory source are changed there.
+         * @description Permission: `devices:write` in the device's group, and in the new group if it moves.
+         */
         put: operations["update_device"];
         post?: never;
-        /** Delete a device and its whole config history. */
+        /**
+         * Delete a device and its whole config history.
+         * @description Permission: `devices:write` in the device's group.
+         */
         delete: operations["delete_device"];
         options?: never;
         head?: never;
@@ -284,7 +361,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Back up a device as soon as a worker is free. */
+        /**
+         * Back up a device as soon as a worker is free.
+         * @description Permission: `devices:backup` in the device's group.
+         */
         post: operations["trigger_backup"];
         delete?: never;
         options?: never;
@@ -299,6 +379,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Unified diff between two versions (`from` and `to`; default: the latest
+         *     and the one before).
+         * @description Permission: `configs:read` in the device's group.
+         */
         get: operations["diff_versions"];
         put?: never;
         post?: never;
@@ -317,7 +402,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Forget the pinned SSH host key (after replacing a device). */
+        /**
+         * Forget the pinned SSH host key (after replacing a device).
+         * @description Permission: `devices:write` in the device's group.
+         */
         post: operations["reset_host_key"];
         delete?: never;
         options?: never;
@@ -332,6 +420,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The device's stored config versions, newest first, with lines added and
+         *     removed.
+         * @description Permission: `configs:read` in the device's group.
+         */
         get: operations["list_versions"];
         put?: never;
         post?: never;
@@ -348,7 +441,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A stored config. Use `latest` as the version for the newest one. */
+        /**
+         * A stored config. Use `latest` as the version for the newest one.
+         * @description Permission: `configs:read` in the device's group.
+         */
         get: operations["get_version"];
         put?: never;
         post?: never;
@@ -365,6 +461,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List drivers: built-in, from the drivers folder and saved in the
+         *     database, with where each comes from.
+         * @description Permission: `drivers:read`.
+         */
         get: operations["list_drivers"];
         put?: never;
         post?: never;
@@ -386,6 +487,7 @@ export interface paths {
         /**
          * Run a draft driver once against a device and return what it captured.
          *     Nothing is stored and the device's backup state is not changed.
+         * @description Permission: `drivers:write`, and `devices:backup` in the device's group.
          */
         post: operations["test_driver"];
         delete?: never;
@@ -403,7 +505,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check a driver definition without saving it. */
+        /**
+         * Check a driver definition without saving it.
+         * @description Permission: `drivers:read`.
+         */
         post: operations["validate_driver"];
         delete?: never;
         options?: never;
@@ -418,14 +523,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * One driver's YAML source and where it comes from.
+         * @description Permission: `drivers:read`.
+         */
         get: operations["get_driver"];
-        /** Create a driver, or save a customized copy of an existing one. */
+        /**
+         * Create a driver, or save a customized copy of an existing one.
+         * @description Permission: `drivers:write`.
+         */
         put: operations["save_driver"];
         post?: never;
         /**
          * Delete a saved driver. A customized built-in or file driver reverts to the
          *     original; a driver that only exists here cannot be deleted while devices
          *     use it.
+         * @description Permission: `drivers:write`.
          */
         delete: operations["delete_driver"];
         options?: never;
@@ -443,6 +556,7 @@ export interface paths {
         /**
          * Groups the caller can read devices in, with device, running and waiting
          *     counts.
+         * @description Permission: `devices:read`. Only devices in groups the caller may read are included.
          */
         get: operations["list_groups"];
         put?: never;
@@ -464,6 +578,7 @@ export interface paths {
         /**
          * Set or remove a group's concurrency limit. The group need not have
          *     devices yet.
+         * @description Permission: `settings:write`.
          */
         put: operations["set_group"];
         post?: never;
@@ -480,9 +595,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List notification channels. Secrets show only as `has_...` flags and a
+         *     shortened URL.
+         * @description Permission: any signed-in user.
+         */
         get: operations["list_channels"];
         put?: never;
-        /** Add a channel. It sends events from now on, not earlier ones. */
+        /**
+         * Add a channel. It sends events from now on, not earlier ones.
+         * @description Permission: `settings:write`.
+         */
         post: operations["create_channel"];
         delete?: never;
         options?: never;
@@ -497,13 +620,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * One channel and its last 50 deliveries.
+         * @description Permission: any signed-in user.
+         */
         get: operations["get_channel"];
         /**
          * Change a channel. Omitted `url`, `signing_secret` and `smtp_password`
          *     are kept; empty ones are removed.
+         * @description Permission: `settings:write`.
          */
         put: operations["update_channel"];
         post?: never;
+        /**
+         * Delete a notification channel.
+         * @description Permission: `settings:write`.
+         */
         delete: operations["delete_channel"];
         options?: never;
         head?: never;
@@ -519,7 +651,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send a test message through a saved channel now. */
+        /**
+         * Send a test message through a saved channel now.
+         * @description Permission: `settings:write`.
+         */
         post: operations["test_channel"];
         delete?: never;
         options?: never;
@@ -534,7 +669,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Dashboard summary of the devices the caller can see. */
+        /**
+         * Dashboard summary of the devices the caller can see.
+         * @description Permission: `devices:read`. Only devices in groups the caller may read are included.
+         */
         get: operations["overview"];
         put?: never;
         post?: never;
@@ -551,7 +689,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Every permission that can be put in a role. */
+        /**
+         * Every permission that can be put in a role.
+         * @description Permission: any signed-in user.
+         */
         get: operations["list_permissions"];
         put?: never;
         post?: never;
@@ -568,8 +709,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List roles, built-in and custom, with their permissions and device
+         *     groups.
+         * @description Permission: `users:manage`.
+         */
         get: operations["list_roles"];
         put?: never;
+        /**
+         * Create a custom role from permissions (see `GET /permissions`),
+         *     optionally limited to device groups.
+         * @description Permission: `users:manage`.
+         */
         post: operations["create_role"];
         delete?: never;
         options?: never;
@@ -585,9 +736,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Change a custom role (built-in roles are read-only). */
+        /**
+         * Change a custom role (built-in roles are read-only).
+         * @description Permission: `users:manage`.
+         */
         put: operations["update_role"];
         post?: never;
+        /**
+         * Delete a custom role. Built-in roles can't be deleted.
+         * @description Permission: `users:manage`.
+         */
         delete: operations["delete_role"];
         options?: never;
         head?: never;
@@ -601,7 +759,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Git export settings, the SSH public key to add as a deploy key, and the
+         *     last export's status.
+         * @description Permission: any signed-in user.
+         */
         get: operations["get_git"];
+        /**
+         * Change the Git export settings. An omitted `https_token` keeps the saved
+         *     one.
+         * @description Permission: `settings:write`.
+         */
         put: operations["set_git"];
         post?: never;
         delete?: never;
@@ -623,6 +791,7 @@ export interface paths {
         /**
          * Forget the SSH remote's recorded host key and trust the one it presents
          *     next (after the Git server was reinstalled or moved).
+         * @description Permission: `settings:write`.
          */
         delete: operations["forget_host_key"];
         options?: never;
@@ -639,7 +808,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Export now, in the background; watch `status` in `GET /settings/git`. */
+        /**
+         * Export now, in the background; watch `status` in `GET /settings/git`.
+         * @description Permission: `settings:write`.
+         */
         post: operations["run_git"];
         delete?: never;
         options?: never;
@@ -659,6 +831,7 @@ export interface paths {
         /**
          * Create a new SSH deploy key, replacing the old one (which stops working
          *     once removed from the Git server).
+         * @description Permission: `settings:write`.
          */
         post: operations["new_ssh_key"];
         delete?: never;
@@ -674,8 +847,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * The retention policy, the last prune's report and when the next one may
+         *     run.
+         * @description Permission: any signed-in user.
+         */
         get: operations["get_retention"];
-        /** Replace the retention policy. Workers apply it at their next prune. */
+        /**
+         * Replace the retention policy. Workers apply it at their next prune.
+         * @description Permission: `settings:write`.
+         */
         put: operations["set_retention"];
         post?: never;
         delete?: never;
@@ -693,7 +874,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count what a policy would remove right now, without changing anything. */
+        /**
+         * Count what a policy would remove right now, without changing anything.
+         * @description Permission: `settings:write`.
+         */
         post: operations["preview_retention"];
         delete?: never;
         options?: never;
@@ -710,7 +894,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Apply the saved policy now. */
+        /**
+         * Apply the saved policy now.
+         * @description Permission: `settings:write`.
+         */
         post: operations["run_retention"];
         delete?: never;
         options?: never;
@@ -725,10 +912,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * Whether backups hide passwords and keys, how many devices have possible
+         *     unmasked secrets, and the last history clean-up.
+         * @description Permission: any signed-in user. The warning count covers groups with `devices:read`.
+         */
         get: operations["get_secrets"];
         /**
          * Turn hiding of passwords and keys in backups on or off. Applies to
          *     backups from the next one on; stored history is not changed.
+         * @description Permission: `settings:write`.
          */
         put: operations["set_secrets"];
         post?: never;
@@ -751,6 +944,7 @@ export interface paths {
          * Re-apply the current secret rules to all stored history. A dry run
          *     counts and answers at once; a real run continues in the background
          *     (see `last_scrub`).
+         * @description Permission: `settings:write`.
          */
         post: operations["scrub_secrets"];
         delete?: never;
@@ -766,8 +960,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List inventory sources and their last sync.
+         * @description Permission: `sources:read`.
+         */
         get: operations["list_sources"];
         put?: never;
+        /**
+         * Add an inventory source (NetBox, LibreNMS, CSV, YAML or MySQL). It syncs
+         *     when a worker is free.
+         * @description Permission: `sources:write`.
+         */
         post: operations["create_source"];
         delete?: never;
         options?: never;
@@ -782,10 +985,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * One inventory source, with its settings and last sync report.
+         * @description Permission: `sources:read`.
+         */
         get: operations["get_source"];
+        /**
+         * Change an inventory source. Omitted secrets keep their saved values.
+         * @description Permission: `sources:write`.
+         */
         put: operations["update_source"];
         post?: never;
-        /** Delete a source. Its devices are kept and become locally managed. */
+        /**
+         * Delete a source. Its devices are kept and become locally managed.
+         * @description Permission: `sources:write`.
+         */
         delete: operations["delete_source"];
         options?: never;
         head?: never;
@@ -804,6 +1018,7 @@ export interface paths {
         /**
          * Fetch the source now and report what a sync would change, without
          *     changing anything.
+         * @description Permission: `sources:read`.
          */
         post: operations["preview_source"];
         delete?: never;
@@ -821,7 +1036,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sync as soon as a worker is free. The report appears on the source. */
+        /**
+         * Sync as soon as a worker is free. The report appears on the source.
+         * @description Permission: `sources:write`.
+         */
         post: operations["sync_source"];
         delete?: never;
         options?: never;
@@ -843,6 +1061,7 @@ export interface paths {
          *     this source within 10 seconds (bursts are coalesced). Requires a webhook
          *     secret on the source; the body must be signed with it (NetBox's
          *     `X-Hook-Signature`, HMAC-SHA512 hex). No login needed.
+         * @description Permission: none; the request must be signed with the source's webhook secret.
          */
         post: operations["source_webhook"];
         delete?: never;
@@ -858,8 +1077,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * How groups from the identity provider map to Confvault roles.
+         * @description Permission: `users:manage`.
+         */
         get: operations["get_sso_mappings"];
-        /** Replace all mappings. Applied to each user at their next SSO login. */
+        /**
+         * Replace all mappings. Applied to each user at their next SSO login.
+         * @description Permission: `users:manage`.
+         */
         put: operations["set_sso_mappings"];
         post?: never;
         delete?: never;
@@ -875,8 +1101,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List users with their roles and whether they sign in locally or with
+         *     SSO.
+         * @description Permission: `users:manage`.
+         */
         get: operations["list_users"];
         put?: never;
+        /**
+         * Create a local user with a password and roles.
+         * @description Permission: `users:manage`.
+         */
         post: operations["create_user"];
         delete?: never;
         options?: never;
@@ -891,12 +1126,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * One user, with roles and sign-in details.
+         * @description Permission: `users:manage`.
+         */
         get: operations["get_user"];
         put?: never;
         post?: never;
+        /**
+         * Delete a user. The last administrator can't be deleted.
+         * @description Permission: `users:manage`.
+         */
         delete: operations["delete_user"];
         options?: never;
         head?: never;
+        /**
+         * Change a user's display name, roles, password or enabled state. Only the
+         *     fields sent are changed. Disabling a user ends their sessions.
+         * @description Permission: `users:manage`.
+         */
         patch: operations["update_user"];
         trace?: never;
     };
@@ -907,7 +1155,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The running Confvault version (public; shown on the login page). */
+        /**
+         * The running Confvault version (public; shown on the login page).
+         * @description Permission: none (public).
+         */
         get: operations["version_info"];
         put?: never;
         post?: never;

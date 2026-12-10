@@ -136,6 +136,8 @@ fn url_escape(s: &str) -> String {
 }
 
 /// Start SSO: redirects the browser to the identity provider.
+///
+/// Permission: none (public).
 #[utoipa::path(get, path = "/auth/oidc/login", tag = "auth", security(()), params(LoginParams),
     responses((status = 303, description = "Redirect to the identity provider"), (status = 404, description = "SSO not configured")))]
 async fn oidc_login(State(s): State<AppState>, Query(q): Query<LoginParams>) -> Response {
@@ -185,6 +187,8 @@ struct CallbackParams {
 }
 
 /// SSO callback from the identity provider; starts a session.
+///
+/// Permission: none (public).
 #[utoipa::path(get, path = "/auth/oidc/callback", tag = "auth", security(()), params(CallbackParams),
     responses((status = 303, description = "Signed in; redirect into the app")))]
 async fn oidc_callback(
