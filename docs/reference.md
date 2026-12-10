@@ -19,6 +19,7 @@ development. For a short introduction, see the [README](../README.md).
 - [Git export](#git-export)
 - [Notifications](#notifications)
 - [Monitoring (Prometheus)](#monitoring-prometheus)
+- [Syslog triggers](#syslog-triggers)
 - [Post-quantum cryptography](#post-quantum-cryptography)
 - [Kubernetes (Helm)](#kubernetes-helm)
 - [Upgrading](#upgrading)
@@ -632,6 +633,44 @@ Example alerts:
   expr: sum(confvault_backups_due) > 100
   for: 30m
 ```
+
+## Syslog triggers
+
+Scheduled backups can miss a change for up to an interval. When devices send
+syslog, a worker can back up a device soon after it reports a configuration
+change:
+
+1. Start a worker with `CONFVAULT_SYSLOG_LISTEN=0.0.0.0:5514` (UDP). In
+   Docker Compose, uncomment the lines in the worker service, which map
+   the usual port 514 to it.
+2. Send the devices' syslog there, or have your syslog server forward a
+   copy. One listening worker is enough.
+3. Check or change which messages count on the **Syslog triggers** page
+   (`GET`/`PUT /settings/syslog`, `settings:write`).
+
+How it works:
+
+- A message matching any pattern triggers a backup. Built in: Cisco IOS and
+  IOS XE, and Arista EOS (`%SYS-5-CONFIG_I`), Cisco NX-OS
+  (`VSHD_SYSLOG_CONFIG_I`), Cisco IOS XR (`%MGBL-CONFIG-6-DB_COMMIT`), Junos
+  (`UI_COMMIT_COMPLETED`) and MikroTik ("changed by admin"). Add a pattern
+  for other platforms; workers pick up changes within a minute.
+- The device is the one whose address (`host`) the message came from. Only
+  when no device has that address, the hostname in the message is used:
+  the full name, or the first part of a device's full name. If a NAT or a
+  forwarding syslog server changes the sender's address, make the devices
+  put their hostname in messages (Cisco: `logging origin-id hostname`).
+- The backup runs `delay_secs` (30) after the message, so a burst of changes
+  gives one backup, and never sooner than `min_gap_secs` (300) after the
+  device's last backup attempt. Syslog over UDP is easy to fake: the gap
+  stops fake messages from causing more than one login per device per gap.
+  A backup already due sooner is not moved. A change reported while the
+  device is being backed up makes it run again once the gap has passed,
+  since that backup may have read the configuration before the change.
+- Disabled and retired devices are ignored. A worker's `/metrics` counts the
+  messages received (`confvault_worker_syslog_messages_total`) and those
+  reporting a change (`confvault_worker_syslog_changes_total`); each
+  triggered backup is logged.
 
 ## Post-quantum cryptography
 

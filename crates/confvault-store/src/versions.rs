@@ -59,7 +59,8 @@ impl Store {
             "WITH prev AS (
                 SELECT id, consecutive_failures, secret_warnings IS NOT NULL AS warned FROM devices
                 WHERE id = $1 AND leased_by = $2 FOR UPDATE)
-             UPDATE devices d SET leased_by = NULL, lease_until = NULL, next_run_at = $3,
+             UPDATE devices d SET leased_by = NULL, lease_until = NULL,
+                next_run_at = LEAST($3, COALESCE(d.run_again_at, 'infinity')), run_again_at = NULL,
                 last_attempt_at = now(), last_success_at = now(), last_status = 'ok', last_error = NULL,
                 last_duration_ms = $4, consecutive_failures = 0,
                 host_key = COALESCE(host_key, $5), secret_warnings = $6, updated_at = now()

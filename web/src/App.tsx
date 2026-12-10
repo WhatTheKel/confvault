@@ -24,6 +24,7 @@ import { ApiDocs } from "./pages/ApiDocs";
 import { Overview } from "./pages/Overview";
 import { Roles } from "./pages/Roles";
 import { Search } from "./pages/Search";
+import { SyslogTriggers } from "./pages/SyslogTriggers";
 import { Sources } from "./pages/Sources";
 import { Sso } from "./pages/Sso";
 import { Users } from "./pages/Users";
@@ -93,6 +94,7 @@ export function App() {
           <Route path="drivers/new" element={<DriverEditor />} />
           <Route path="drivers/:name" element={<DriverEditor />} />
           <Route path="settings/retention" element={<Retention />} />
+          <Route path="settings/syslog" element={<SyslogTriggers />} />
           <Route path="settings/secrets" element={<Secrets />} />
           <Route path="api-docs" element={<ApiDocs />} />
           <Route path="settings/git" element={<GitExport />} />

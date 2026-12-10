@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   SignOut,
   Bell,
+  Broadcast,
   GitBranch,
   SquaresFour,
   Sun,
@@ -60,6 +61,7 @@ const ADMIN: Item[] = [
   { to: "/settings/secrets", label: "Passwords in backups", icon: LockKey, perm: "" },
   { to: "/settings/git", label: "Git export", icon: GitBranch, perm: "" },
   { to: "/settings/notifications", label: "Notifications", icon: Bell, perm: "" },
+  { to: "/settings/syslog", label: "Syslog triggers", icon: Broadcast, perm: "" },
 ];
 
 function NavGroup({ title, items }: { title?: string; items: Item[] }) {

@@ -1,6 +1,7 @@
 //! `confvault` command-line tool.
 
 mod sync;
+mod syslog;
 mod worker;
 
 use anyhow::{Context, Result, bail};
@@ -113,6 +114,10 @@ enum Cmd {
         /// Serve GET /healthz on this address (e.g. 0.0.0.0:8081) for liveness probes.
         #[arg(long, env = "CONFVAULT_HEALTH_LISTEN")]
         health_listen: Option<std::net::SocketAddr>,
+        /// Receive syslog over UDP here (e.g. 0.0.0.0:514) and back up a
+        /// device soon after it reports a configuration change.
+        #[arg(long, env = "CONFVAULT_SYSLOG_LISTEN")]
+        syslog_listen: Option<std::net::SocketAddr>,
     },
     /// Print the REST API's OpenAPI document (JSON).
     Openapi,
@@ -394,6 +399,7 @@ async fn run() -> Result<()> {
             device_timeout,
             poll,
             health_listen,
+            syslog_listen,
         } => {
             if cli.master_key.is_none() {
                 bail!("CONFVAULT_MASTER_KEY is required to decrypt device credentials");
@@ -406,6 +412,7 @@ async fn run() -> Result<()> {
                 poll: Duration::from_secs(poll),
                 sources_dir: cli.sources_dir.clone(),
                 health_listen,
+                syslog_listen,
             };
             // Backups hold a connection only briefly, to save results.
             let conns = (concurrency / 10).clamp(5, 50) as u32;

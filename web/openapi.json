@@ -2436,6 +2436,65 @@
         }
       }
     },
+    "/settings/syslog": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Which syslog messages trigger a backup (workers started with\n`CONFVAULT_SYSLOG_LISTEN` receive them).",
+        "description": "Permission: any signed-in user.",
+        "operationId": "get_syslog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyslogTriggers"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Replace the syslog trigger settings. Workers use them within a minute.",
+        "description": "Permission: `settings:write`.",
+        "operationId": "set_syslog",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyslogTriggers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyslogTriggers"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sources": {
       "get": {
         "tags": [
@@ -5396,6 +5455,33 @@
             "minimum": 0
           }
         }
+      },
+      "SyslogTriggers": {
+        "type": "object",
+        "description": "Which syslog messages mean \"the configuration changed\", and how soon to\nback up after one.",
+        "required": [
+          "patterns"
+        ],
+        "properties": {
+          "delay_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wait this long after a message, so that a burst of changes gives\none backup."
+          },
+          "min_gap_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "At most one triggered backup per device in this time (syslog over\nUDP is easy to fake)."
+          },
+          "patterns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Regular expressions; a message matching any of them triggers a\nbackup of the device that sent it."
+          }
+        },
+        "additionalProperties": false
       },
       "TestBody": {
         "type": "object",

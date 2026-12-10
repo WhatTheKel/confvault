@@ -1,4 +1,5 @@
-//! Settings: the retention policy (what history to keep) and pruning.
+//! Settings: the retention policy (what history to keep) and pruning, and
+//! backups triggered by syslog.
 
 use crate::AppState;
 use crate::auth::Principal;
@@ -6,7 +7,7 @@ use crate::error::{ApiError, ApiResult, ErrorBody};
 use axum::Json;
 use axum::extract::State;
 use chrono::{DateTime, Utc};
-use confvault_store::{PruneReport, RetentionPolicy};
+use confvault_store::{PruneReport, RetentionPolicy, SyslogTriggers};
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
@@ -17,6 +18,41 @@ pub fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(get_retention, set_retention))
         .routes(routes!(preview_retention))
         .routes(routes!(run_retention))
+        .routes(routes!(get_syslog, set_syslog))
+}
+
+/// Which syslog messages trigger a backup (workers started with
+/// `CONFVAULT_SYSLOG_LISTEN` receive them).
+///
+/// Permission: any signed-in user.
+#[utoipa::path(get, path = "/settings/syslog", tag = "settings",
+    responses((status = 200, body = SyslogTriggers)))]
+async fn get_syslog(State(s): State<AppState>, _p: Principal) -> ApiResult<Json<SyslogTriggers>> {
+    Ok(Json(s.store.syslog_triggers().await?))
+}
+
+/// Replace the syslog trigger settings. Workers use them within a minute.
+///
+/// Permission: `settings:write`.
+#[utoipa::path(put, path = "/settings/syslog", tag = "settings", request_body = SyslogTriggers,
+    responses((status = 200, body = SyslogTriggers), (status = 400, body = ErrorBody)))]
+async fn set_syslog(
+    State(s): State<AppState>,
+    p: Principal,
+    Json(t): Json<SyslogTriggers>,
+) -> ApiResult<Json<SyslogTriggers>> {
+    p.require("settings:write")?;
+    t.validate().map_err(ApiError::bad_request)?;
+    let before = s.store.syslog_triggers().await?;
+    s.store.set_syslog_triggers(&t, Some(&p.username)).await?;
+    s.store
+        .audit(&p.audit(
+            "settings.syslog",
+            None,
+            Some(serde_json::json!({ "before": before, "after": t })),
+        ))
+        .await?;
+    Ok(Json(t))
 }
 
 #[derive(Serialize, ToSchema)]

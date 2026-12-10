@@ -17,6 +17,7 @@ mod retention;
 mod search;
 mod secrets;
 mod sources;
+mod syslog;
 mod versions;
 
 pub use audit::{AuditEntry, AuditQuery, AuditRecord};
@@ -42,6 +43,7 @@ pub use retention::{PruneReport, RetentionPolicy};
 pub use search::{MatchLine, SearchHit, SearchPage, SearchQuery, Segment};
 pub use secrets::{ScrubReport, SecretPolicy, SecretWarning, warning_summary};
 pub use sources::{Change, Skipped, Source, SourceDevice, SourceInput, SyncReport};
+pub use syslog::SyslogTriggers;
 pub use versions::{SaveOutcome, Version, unified_diff};
 
 use sqlx::PgPool;

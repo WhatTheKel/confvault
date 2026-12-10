@@ -2144,3 +2144,184 @@ async fn import_history_from_git() {
     assert!(again.imported.is_empty() && again.has_history.len() == 3);
     let _ = std::fs::remove_dir_all(&repo);
 }
+
+#[tokio::test]
+async fn syslog_triggers_backups() {
+    let Some(t) = T::new().await else { return };
+    let c = t.login("admin", ADMIN_PW).await;
+    let (st, v, _) = t
+        .call("GET", "/settings/syslog", Auth::Cookie(&c), None)
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["delay_secs"], 30);
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/settings/syslog",
+            Auth::Cookie(&c),
+            Some(json!({"patterns": ["("]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, v, _) = t
+        .call(
+            "PUT",
+            "/settings/syslog",
+            Auth::Cookie(&c),
+            Some(json!({"patterns": ["CHANGED"], "delay_secs": 10, "min_gap_secs": 600})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let triggers = t.store.syslog_triggers().await.unwrap();
+    assert_eq!(triggers.patterns, ["CHANGED"]);
+
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    for (h, addr) in [
+        ("r1", "192.0.2.1"),
+        ("r2.example.net", "r2.example.net"),
+        ("r3", "192.0.2.3"),
+    ] {
+        t.store
+            .upsert_device(&NewDevice {
+                hostname: h.into(),
+                host: addr.into(),
+                port: None,
+                transport: "ssh".into(),
+                driver: "cisco_ios".into(),
+                device_group: "default".into(),
+                credential: None,
+                source: "local".into(),
+            })
+            .await
+            .unwrap();
+    }
+    // Not due for an hour.
+    for j in t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap()
+    {
+        t.store
+            .finish_failure(
+                j.device.id,
+                "w",
+                "x",
+                Duration::ZERO,
+                chrono::Utc::now() + chrono::Duration::hours(1),
+            )
+            .await
+            .unwrap();
+    }
+    t.store.set_enabled("r3", false).await.unwrap();
+    let next = |h: &'static str| {
+        let store = t.store.clone();
+        async move { (store.device(h).await.unwrap().next_run_at - chrono::Utc::now()).num_seconds() }
+    };
+
+    // The address decides, even if the message names another device.
+    let hit = t
+        .store
+        .trigger_from_syslog("192.0.2.1", Some("r2"), &triggers)
+        .await
+        .unwrap();
+    assert_eq!(hit, ["r1"]);
+    // Just attempted: not before the gap ends (600 s), not the 10 s delay.
+    assert!(
+        (590..=600).contains(&next("r1").await),
+        "{}",
+        next("r1").await
+    );
+    assert!(next("r2.example.net").await > 3000);
+
+    // An unknown address: the hostname, full or short.
+    assert_eq!(
+        t.store
+            .trigger_from_syslog("198.51.100.9", Some("R2"), &triggers)
+            .await
+            .unwrap(),
+        ["r2.example.net"]
+    );
+    assert_eq!(
+        t.store
+            .trigger_from_syslog("198.51.100.9", Some("r2.example.net"), &triggers)
+            .await
+            .unwrap(),
+        ["r2.example.net"]
+    );
+    assert!(
+        t.store
+            .trigger_from_syslog("198.51.100.9", None, &triggers)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // Disabled devices are left alone.
+    assert!(
+        t.store
+            .trigger_from_syslog("192.0.2.3", None, &triggers)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Never later than already planned.
+    t.store.trigger("r1").await.unwrap();
+    t.store
+        .trigger_from_syslog("192.0.2.1", None, &triggers)
+        .await
+        .unwrap();
+    assert!(next("r1").await <= 1);
+
+    // A change reported while r1 is being backed up outlives that backup:
+    // it runs again after the gap, not a whole interval later.
+    let job = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let r1 = job.iter().find(|j| j.device.hostname == "r1").unwrap();
+    t.store
+        .trigger_from_syslog("192.0.2.1", None, &triggers)
+        .await
+        .unwrap();
+    t.store
+        .finish_success(
+            r1.device.id,
+            "w",
+            "hostname r1\n",
+            None,
+            Duration::ZERO,
+            chrono::Utc::now() + chrono::Duration::hours(1),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        (590..=600).contains(&next("r1").await),
+        "{}",
+        next("r1").await
+    );
+    // Used once: the next backup goes back to the interval.
+    t.store.trigger("r1").await.unwrap();
+    let job = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let r1 = job.iter().find(|j| j.device.hostname == "r1").unwrap();
+    t.store
+        .finish_failure(
+            r1.device.id,
+            "w",
+            "x",
+            Duration::ZERO,
+            chrono::Utc::now() + chrono::Duration::hours(1),
+        )
+        .await
+        .unwrap();
+    assert!(next("r1").await > 3000);
+}

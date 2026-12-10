@@ -79,6 +79,10 @@ services:
       RUST_LOG: ${RUST_LOG:-info,russh=warn,sqlx=warn}
       CONFVAULT_DRIVERS_DIR: /data/drivers
       CONFVAULT_SOURCES_DIR: /data/sources
+      # Back up devices soon after they report a change in syslog:
+      # CONFVAULT_SYSLOG_LISTEN: 0.0.0.0:5514
+    # ports:
+    #   - "514:5514/udp"
     volumes:
       - ./data/drivers:/data/drivers:ro
       - ./data/sources:/data/sources:ro

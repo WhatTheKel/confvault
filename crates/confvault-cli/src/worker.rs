@@ -4,7 +4,7 @@
 //! lease; a worker that dies loses its leases when they expire and another
 //! worker picks the devices up.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::Utc;
 use confvault_core::{Credentials, Drivers, LiveDrivers};
 use confvault_store::DeviceLogin;
@@ -28,6 +28,8 @@ pub struct WorkerConfig {
     pub sources_dir: std::path::PathBuf,
     /// Serve `GET /healthz` here (for Kubernetes liveness probes).
     pub health_listen: Option<std::net::SocketAddr>,
+    /// Receive syslog over UDP here (see `crate::syslog`).
+    pub syslog_listen: Option<std::net::SocketAddr>,
 }
 
 /// This worker's own counters, served at `/metrics` on the health port.
@@ -44,6 +46,7 @@ struct Stats {
     duration_ms_sum: AtomicU64,
     busy: AtomicU64,
     slots: AtomicU64,
+    syslog: Arc<crate::syslog::SyslogStats>,
 }
 
 /// Upper bounds of the duration histogram, in seconds.
@@ -125,6 +128,28 @@ impl Stats {
             "confvault_worker_slots_busy {}",
             self.busy.load(Relaxed)
         );
+        head(
+            &mut out,
+            "confvault_worker_syslog_messages_total",
+            "counter",
+            "Syslog messages received.",
+        );
+        let _ = writeln!(
+            out,
+            "confvault_worker_syslog_messages_total {}",
+            self.syslog.messages.load(Relaxed)
+        );
+        head(
+            &mut out,
+            "confvault_worker_syslog_changes_total",
+            "counter",
+            "Syslog messages reporting a configuration change.",
+        );
+        let _ = writeln!(
+            out,
+            "confvault_worker_syslog_changes_total {}",
+            self.syslog.changes.load(Relaxed)
+        );
         out
     }
 }
@@ -156,6 +181,20 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     ));
     let pruner = tokio::spawn(prune_loop(store.clone()));
     let searcher = tokio::spawn(search_sync_loop(store.clone()));
+    let syslog = match cfg.syslog_listen {
+        Some(addr) => {
+            let socket = tokio::net::UdpSocket::bind(addr)
+                .await
+                .with_context(|| format!("listening for syslog on {addr}"))?;
+            tracing::info!(%addr, "listening for syslog (UDP)");
+            Some(tokio::spawn(crate::syslog::listen(
+                store.clone(),
+                socket,
+                stats.syslog.clone(),
+            )))
+        }
+        None => None,
+    };
     // Liveness: the claim loop records when it last went round.
     let beat = Arc::new(std::sync::atomic::AtomicI64::new(Utc::now().timestamp()));
     if let Some(addr) = cfg.health_listen {
@@ -231,6 +270,9 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     syncer.abort();
     pruner.abort();
     searcher.abort();
+    if let Some(s) = syslog {
+        s.abort();
+    }
     tracing::info!(
         in_flight = tasks.len(),
         "shutting down; finishing in-flight backups"

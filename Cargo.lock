@@ -646,6 +646,7 @@ dependencies = [
  "csv",
  "futures",
  "rand 0.10.4",
+ "regex",
  "rustls",
  "serde",
  "serde_json",

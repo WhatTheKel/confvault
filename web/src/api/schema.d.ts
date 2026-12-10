@@ -1046,6 +1046,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/syslog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which syslog messages trigger a backup (workers started with
+         *     `CONFVAULT_SYSLOG_LISTEN` receive them).
+         * @description Permission: any signed-in user.
+         */
+        get: operations["get_syslog"];
+        /**
+         * Replace the syslog trigger settings. Workers use them within a minute.
+         * @description Permission: `settings:write`.
+         */
+        put: operations["set_syslog"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sources": {
         parameters: {
             query?: never;
@@ -2080,6 +2105,29 @@ export interface components {
                 [key: string]: number;
             };
             updated: number;
+        };
+        /**
+         * @description Which syslog messages mean "the configuration changed", and how soon to
+         *     back up after one.
+         */
+        SyslogTriggers: {
+            /**
+             * Format: int32
+             * @description Wait this long after a message, so that a burst of changes gives
+             *     one backup.
+             */
+            delay_secs?: number;
+            /**
+             * Format: int32
+             * @description At most one triggered backup per device in this time (syslog over
+             *     UDP is easy to fake).
+             */
+            min_gap_secs?: number;
+            /**
+             * @description Regular expressions; a message matching any of them triggers a
+             *     backup of the device that sent it.
+             */
+            patterns: string[];
         };
         TestBody: {
             /** @description The device to run the draft against. */
@@ -3925,6 +3973,56 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_syslog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyslogTriggers"];
+                };
+            };
+        };
+    };
+    set_syslog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyslogTriggers"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyslogTriggers"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

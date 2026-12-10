@@ -719,7 +719,8 @@ impl Store {
     ) -> Result<bool> {
         let mut tx = self.pool.begin().await?;
         let row: Option<(i32, String, String)> = sqlx::query_as(
-            "UPDATE devices SET leased_by = NULL, lease_until = NULL, next_run_at = $3,
+            "UPDATE devices SET leased_by = NULL, lease_until = NULL,
+                next_run_at = LEAST($3, COALESCE(run_again_at, 'infinity')), run_again_at = NULL,
                 last_attempt_at = now(), last_status = 'failed', last_error = $4,
                 last_duration_ms = $5, consecutive_failures = consecutive_failures + 1
              WHERE id = $1 AND leased_by = $2
