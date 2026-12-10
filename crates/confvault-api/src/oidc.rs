@@ -3,11 +3,14 @@
 //! Authorization-code flow with PKCE and nonce. The ID token is verified
 //! against the provider's published keys; groups are read from a
 //! configurable claim and mapped to roles via SSO group mappings.
+//!
+//! Several providers can be configured. All share one callback URL; a login
+//! remembers which provider it started with.
 
 use crate::AppState;
 use crate::error::ApiError;
 use crate::routes_auth::{ClientInfo, start_session};
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum_extra::extract::CookieJar;
 use base64::Engine;
@@ -25,8 +28,15 @@ use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+/// The id of the provider set with the unprefixed `CONFVAULT_OIDC_*`
+/// variables. Its groups are used as they are.
+pub const DEFAULT_PROVIDER: &str = "default";
+
 #[derive(Debug, Clone)]
 pub struct OidcConfig {
+    /// Short name in URLs and settings, e.g. `okta`; [`DEFAULT_PROVIDER`]
+    /// for the unprefixed settings.
+    pub id: String,
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,
@@ -40,8 +50,39 @@ pub struct OidcConfig {
     pub display_name: String,
 }
 
+impl OidcConfig {
+    /// How this provider's groups appear in group mappings. Providers other
+    /// than the default one get their id as a prefix (`okta:netops`), so
+    /// one provider cannot claim a group meant for another.
+    pub fn mapped_group(&self, group: &str) -> String {
+        if self.id == DEFAULT_PROVIDER {
+            group.to_string()
+        } else {
+            format!("{}:{group}", self.id)
+        }
+    }
+
+    /// Added to a username that is already taken.
+    fn name_suffix(&self) -> &str {
+        if self.id == DEFAULT_PROVIDER {
+            "sso"
+        } else {
+            &self.id
+        }
+    }
+}
+
+/// A valid provider id: lowercase letters, digits and `-`.
+pub fn valid_provider_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 pub struct Oidc {
-    cfg: OidcConfig,
+    pub(crate) cfg: OidcConfig,
     redirect: RedirectUrl,
     http: reqwest::Client,
     /// Discovery document and signing keys, refreshed hourly so key
@@ -104,6 +145,7 @@ macro_rules! client {
 pub fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(oidc_login))
+        .routes(routes!(oidc_login_with))
         .routes(routes!(oidc_callback))
 }
 
@@ -135,15 +177,37 @@ fn url_escape(s: &str) -> String {
         .collect()
 }
 
-/// Start SSO: redirects the browser to the identity provider.
+/// Start SSO with the first provider: redirects the browser to it.
 ///
 /// Permission: none (public).
 #[utoipa::path(get, path = "/auth/oidc/login", tag = "auth", security(()), params(LoginParams),
     responses((status = 303, description = "Redirect to the identity provider"), (status = 404, description = "SSO not configured")))]
 async fn oidc_login(State(s): State<AppState>, Query(q): Query<LoginParams>) -> Response {
-    let Some(oidc) = &s.oidc else {
-        return ApiError::not_found("SSO is not configured").into_response();
-    };
+    match s.oidc.first() {
+        Some(oidc) => start_login(&s, oidc, q).await,
+        None => ApiError::not_found("SSO is not configured").into_response(),
+    }
+}
+
+/// Start SSO with the provider named (see `GET /auth/sso`): redirects the
+/// browser to it.
+///
+/// Permission: none (public).
+#[utoipa::path(get, path = "/auth/oidc/login/{provider}", tag = "auth", security(()),
+    params(("provider" = String, Path, description = "Provider id"), LoginParams),
+    responses((status = 303, description = "Redirect to the identity provider"), (status = 404, description = "No such provider")))]
+async fn oidc_login_with(
+    State(s): State<AppState>,
+    Path(provider): Path<String>,
+    Query(q): Query<LoginParams>,
+) -> Response {
+    match s.oidc.iter().find(|o| o.cfg.id == provider) {
+        Some(oidc) => start_login(&s, oidc, q).await,
+        None => ApiError::not_found("no such single sign-on provider").into_response(),
+    }
+}
+
+async fn start_login(s: &AppState, oidc: &Oidc, q: LoginParams) -> Response {
     let md = match oidc.metadata(false).await {
         Ok(md) => md,
         Err(e) => {
@@ -170,6 +234,7 @@ async fn oidc_login(State(s): State<AppState>, Query(q): Query<LoginParams>) -> 
             nonce.secret(),
             verifier.secret(),
             return_to.as_deref(),
+            &oidc.cfg.id,
         )
         .await
     {
@@ -197,10 +262,10 @@ async fn oidc_callback(
     jar: CookieJar,
     Query(q): Query<CallbackParams>,
 ) -> Response {
-    let Some(oidc) = &s.oidc else {
+    if s.oidc.is_empty() {
         return ApiError::not_found("SSO is not configured").into_response();
-    };
-    match callback(&s, oidc, &client_info, jar, q).await {
+    }
+    match callback(&s, &client_info, jar, q).await {
         Ok(r) => r,
         Err(msg) => {
             tracing::warn!("SSO login failed: {msg}");
@@ -223,7 +288,6 @@ async fn oidc_callback(
 
 async fn callback(
     s: &AppState,
-    oidc: &Oidc,
     client_info: &ClientInfo,
     jar: CookieJar,
     q: CallbackParams,
@@ -237,12 +301,17 @@ async fn callback(
         .to_string());
     }
     let (code, state) = q.code.zip(q.state).ok_or("missing code or state")?;
-    let (nonce, verifier, return_to) = s
+    let (nonce, verifier, return_to, provider) = s
         .store
         .take_oidc_state(&state)
         .await
         .map_err(|e| e.to_string())?
         .ok_or("login expired or already used; try again")?;
+    let oidc = s
+        .oidc
+        .iter()
+        .find(|o| o.cfg.id == provider)
+        .ok_or("this single sign-on provider is no longer configured")?;
 
     let md = oidc.metadata(false).await?;
     let client = client!(oidc, md);
@@ -284,9 +353,10 @@ async fn callback(
     let groups: Vec<String> = match payload.get(&oidc.cfg.groups_claim) {
         Some(serde_json::Value::Array(a)) => a
             .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
+            .filter_map(|v| v.as_str())
+            .map(|g| oidc.cfg.mapped_group(g))
             .collect(),
-        Some(serde_json::Value::String(g)) => vec![g.clone()],
+        Some(serde_json::Value::String(g)) => vec![oidc.cfg.mapped_group(g)],
         _ => vec![],
     };
     let subject = format!("{}|{}", oidc.cfg.issuer, claims.subject().as_str());
@@ -311,6 +381,7 @@ async fn callback(
             &display_name,
             email.as_deref(),
             &groups,
+            oidc.cfg.name_suffix(),
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -329,7 +400,7 @@ async fn callback(
             action: "auth.login".into(),
             target: Some(user.username.clone()),
             success: true,
-            details: Some(serde_json::json!({"method": "oidc", "groups": groups, "sso_roles": user.sso_roles})),
+            details: Some(serde_json::json!({"method": "oidc", "provider": oidc.cfg.id, "groups": groups, "sso_roles": user.sso_roles})),
             ip: client_info.ip.clone(),
         })
         .await
@@ -350,5 +421,28 @@ mod tests {
         assert_eq!(safe_return_to(Some("//evil.com")), None);
         assert_eq!(safe_return_to(Some("https://evil.com")), None);
         assert_eq!(safe_return_to(Some("/\\evil.com")), None);
+    }
+
+    #[test]
+    fn provider_ids_and_group_names() {
+        assert!(valid_provider_id("okta") && valid_provider_id("entra-2"));
+        for bad in ["", "Okta", "a b", "a_b", "a:b", &"x".repeat(33)] {
+            assert!(!valid_provider_id(bad), "{bad}");
+        }
+        let mut c = OidcConfig {
+            id: DEFAULT_PROVIDER.into(),
+            issuer: String::new(),
+            client_id: String::new(),
+            client_secret: String::new(),
+            scopes: vec![],
+            groups_claim: "groups".into(),
+            username_claim: "sub".into(),
+            display_name: String::new(),
+        };
+        assert_eq!(c.mapped_group("netops"), "netops");
+        assert_eq!(c.name_suffix(), "sso");
+        c.id = "okta".into();
+        assert_eq!(c.mapped_group("netops"), "okta:netops");
+        assert_eq!(c.name_suffix(), "okta");
     }
 }

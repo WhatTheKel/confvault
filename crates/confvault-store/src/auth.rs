@@ -366,6 +366,7 @@ impl Store {
         display_name: &str,
         email: Option<&str>,
         groups: &[String],
+        name_suffix: &str,
     ) -> Result<(i64, bool)> {
         let mut tx = self.pool.begin().await?;
         let existing: Option<(i64, bool)> = sqlx::query_as(
@@ -382,16 +383,23 @@ impl Store {
             None => {
                 // Never link to an existing local account by name or email:
                 // that would let an IdP user take over a local admin.
-                let taken: bool =
-                    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE username = $1)")
-                        .bind(username)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                let name = if taken {
-                    format!("{username}@sso")
-                } else {
-                    username.to_string()
-                };
+                // A taken name gets `@<name_suffix>` (the provider), then a
+                // number: users of different providers may share a name.
+                let candidates: Vec<String> = std::iter::once(username.to_string())
+                    .chain(std::iter::once(format!("{username}@{name_suffix}")))
+                    .chain((2..=20).map(|n| format!("{username}@{name_suffix}-{n}")))
+                    .collect();
+                let name: Option<String> = sqlx::query_scalar(
+                    "SELECT c FROM unnest($1::text[]) WITH ORDINALITY AS t(c, i)
+                     WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = c)
+                     ORDER BY i LIMIT 1",
+                )
+                .bind(&candidates)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let name = name.ok_or_else(|| {
+                    StoreError::Conflict(format!("user name {username:?} is taken"))
+                })?;
                 sqlx::query_as(
                     "INSERT INTO users (username, display_name, email, auth_source, oidc_subject, last_login_at)
                      VALUES ($1, $2, $3, 'oidc', $4, now()) RETURNING id, enabled",
@@ -594,29 +602,34 @@ impl Store {
         nonce: &str,
         pkce_verifier: &str,
         return_to: Option<&str>,
+        provider: &str,
     ) -> Result<()> {
         sqlx::query("DELETE FROM oidc_states WHERE created_at < now() - interval '10 minutes'")
             .execute(&self.pool)
             .await?;
-        sqlx::query("INSERT INTO oidc_states (state, nonce, pkce_verifier, return_to) VALUES ($1, $2, $3, $4)")
-            .bind(state)
-            .bind(nonce)
-            .bind(pkce_verifier)
-            .bind(return_to)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO oidc_states (state, nonce, pkce_verifier, return_to, provider)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(state)
+        .bind(nonce)
+        .bind(pkce_verifier)
+        .bind(return_to)
+        .bind(provider)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
     /// Consume a login state (single use, valid for 10 minutes).
-    /// Returns `(nonce, pkce_verifier, return_to)`.
+    /// Returns `(nonce, pkce_verifier, return_to, provider)`.
     pub async fn take_oidc_state(
         &self,
         state: &str,
-    ) -> Result<Option<(String, String, Option<String>)>> {
+    ) -> Result<Option<(String, String, Option<String>, String)>> {
         Ok(sqlx::query_as(
             "DELETE FROM oidc_states WHERE state = $1 AND created_at > now() - interval '10 minutes'
-             RETURNING nonce, pkce_verifier, return_to",
+             RETURNING nonce, pkce_verifier, return_to, provider",
         )
         .bind(state)
         .fetch_optional(&self.pool)

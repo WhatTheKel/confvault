@@ -376,7 +376,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Start SSO: redirects the browser to the identity provider.",
+        "summary": "Start SSO with the first provider: redirects the browser to it.",
         "description": "Permission: none (public).",
         "operationId": "oidc_login",
         "parameters": [
@@ -399,6 +399,50 @@
           },
           "404": {
             "description": "SSO not configured"
+          }
+        },
+        "security": [
+          {}
+        ]
+      }
+    },
+    "/auth/oidc/login/{provider}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start SSO with the provider named (see `GET /auth/sso`): redirects the\nbrowser to it.",
+        "description": "Permission: none (public).",
+        "operationId": "oidc_login_with",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "return_to",
+            "in": "query",
+            "description": "Path to return to after login (must start with `/`).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to the identity provider"
+          },
+          "404": {
+            "description": "No such provider"
           }
         },
         "security": [
@@ -6262,7 +6306,8 @@
       "SsoInfo": {
         "type": "object",
         "required": [
-          "enabled"
+          "enabled",
+          "providers"
         ],
         "properties": {
           "display_name": {
@@ -6270,7 +6315,7 @@
               "string",
               "null"
             ],
-            "description": "Label for the login button, e.g. \"Okta\"."
+            "description": "Label for the first provider's login button, e.g. \"Okta\"."
           },
           "enabled": {
             "type": "boolean"
@@ -6280,6 +6325,34 @@
               "string",
               "null"
             ],
+            "description": "Where the login page should send the browser for the first provider."
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SsoProvider"
+            },
+            "description": "Every provider, in the order to show them."
+          }
+        }
+      },
+      "SsoProvider": {
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "login_url"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Label for the login button."
+          },
+          "id": {
+            "type": "string"
+          },
+          "login_url": {
+            "type": "string",
             "description": "Where the login page should send the browser."
           }
         }

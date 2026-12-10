@@ -468,27 +468,7 @@ async fn run() -> Result<()> {
                     "no users yet: set CONFVAULT_ADMIN_PASSWORD, or run `confvault user create admin --role admin`"
                 );
             }
-            let oidc = match env("CONFVAULT_OIDC_ISSUER") {
-                Some(issuer) => Some(confvault_api::OidcConfig {
-                    issuer,
-                    client_id: env("CONFVAULT_OIDC_CLIENT_ID")
-                        .context("CONFVAULT_OIDC_CLIENT_ID is required for SSO")?,
-                    client_secret: env("CONFVAULT_OIDC_CLIENT_SECRET")
-                        .context("CONFVAULT_OIDC_CLIENT_SECRET is required for SSO")?,
-                    scopes: env("CONFVAULT_OIDC_SCOPES")
-                        .unwrap_or_else(|| "profile email".into())
-                        .split_whitespace()
-                        .map(str::to_string)
-                        .collect(),
-                    groups_claim: env("CONFVAULT_OIDC_GROUPS_CLAIM")
-                        .unwrap_or_else(|| "groups".into()),
-                    username_claim: env("CONFVAULT_OIDC_USERNAME_CLAIM")
-                        .unwrap_or_else(|| "preferred_username".into()),
-                    display_name: env("CONFVAULT_OIDC_NAME")
-                        .unwrap_or_else(|| "Single sign-on".into()),
-                }),
-                None => None,
-            };
+            let oidc = oidc_providers(&env)?;
             let cfg = confvault_api::ApiConfig {
                 public_url: public_url.map(|u| u.trim_end_matches('/').to_string()),
                 session_ttl: Duration::from_secs(session_hours.max(1) * 3600),
@@ -1271,4 +1251,121 @@ async fn with_stored(drivers: Drivers, url: Option<&str>) -> LiveDrivers {
         }
     }
     live
+}
+
+/// Single sign-on providers from the environment: the unprefixed
+/// `CONFVAULT_OIDC_*` settings (provider `default`), then each provider
+/// named in `CONFVAULT_OIDC_PROVIDERS` (comma-separated ids) with settings
+/// `CONFVAULT_OIDC_<ID>_*`, the id upper-cased with `-` as `_`.
+fn oidc_providers(env: &dyn Fn(&str) -> Option<String>) -> Result<Vec<confvault_api::OidcConfig>> {
+    let one = |id: &str, prefix: &str| -> Result<Option<confvault_api::OidcConfig>> {
+        let var = |name: &str| env(&format!("{prefix}{name}"));
+        let Some(issuer) = var("ISSUER") else {
+            return Ok(None);
+        };
+        let need = |name: &str| {
+            var(name).with_context(|| format!("{prefix}{name} is required for single sign-on"))
+        };
+        Ok(Some(confvault_api::OidcConfig {
+            id: id.to_string(),
+            issuer,
+            client_id: need("CLIENT_ID")?,
+            client_secret: need("CLIENT_SECRET")?,
+            scopes: var("SCOPES")
+                .unwrap_or_else(|| "profile email".into())
+                .split_whitespace()
+                .map(str::to_string)
+                .collect(),
+            groups_claim: var("GROUPS_CLAIM").unwrap_or_else(|| "groups".into()),
+            username_claim: var("USERNAME_CLAIM").unwrap_or_else(|| "preferred_username".into()),
+            display_name: var("NAME").unwrap_or_else(|| {
+                if id == confvault_api::DEFAULT_PROVIDER {
+                    "Single sign-on".into()
+                } else {
+                    id.to_string()
+                }
+            }),
+        }))
+    };
+    let mut providers: Vec<_> = one(confvault_api::DEFAULT_PROVIDER, "CONFVAULT_OIDC_")?
+        .into_iter()
+        .collect();
+    for id in env("CONFVAULT_OIDC_PROVIDERS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        if !confvault_api::valid_provider_id(id) || id == confvault_api::DEFAULT_PROVIDER {
+            bail!(
+                "CONFVAULT_OIDC_PROVIDERS: {id:?} is not a valid provider id \
+                 (lowercase letters, digits and -; not \"default\")"
+            );
+        }
+        let prefix = format!("CONFVAULT_OIDC_{}_", id.to_uppercase().replace('-', "_"));
+        match one(id, &prefix)? {
+            Some(p) => providers.push(p),
+            None => bail!("{prefix}ISSUER is required for single sign-on provider {id:?}"),
+        }
+    }
+    Ok(providers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn providers(vars: &[(&str, &str)]) -> Result<Vec<confvault_api::OidcConfig>> {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        oidc_providers(&|k: &str| map.get(k).cloned())
+    }
+
+    #[test]
+    fn oidc_providers_from_the_environment() {
+        assert!(providers(&[]).unwrap().is_empty());
+        let p = providers(&[
+            ("CONFVAULT_OIDC_ISSUER", "https://a.example"),
+            ("CONFVAULT_OIDC_CLIENT_ID", "a"),
+            ("CONFVAULT_OIDC_CLIENT_SECRET", "x"),
+            ("CONFVAULT_OIDC_PROVIDERS", "entra-2, okta"),
+            ("CONFVAULT_OIDC_ENTRA_2_ISSUER", "https://e.example"),
+            ("CONFVAULT_OIDC_ENTRA_2_CLIENT_ID", "e"),
+            ("CONFVAULT_OIDC_ENTRA_2_CLIENT_SECRET", "x"),
+            ("CONFVAULT_OIDC_ENTRA_2_NAME", "Entra ID"),
+            ("CONFVAULT_OIDC_OKTA_ISSUER", "https://o.example"),
+            ("CONFVAULT_OIDC_OKTA_CLIENT_ID", "o"),
+            ("CONFVAULT_OIDC_OKTA_CLIENT_SECRET", "x"),
+            ("CONFVAULT_OIDC_OKTA_SCOPES", "profile groups"),
+        ])
+        .unwrap();
+        let ids: Vec<_> = p.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["default", "entra-2", "okta"]);
+        assert_eq!(p[1].display_name, "Entra ID");
+        assert_eq!(p[1].client_id, "e");
+        assert_eq!(p[2].display_name, "okta");
+        assert_eq!(p[2].scopes, ["profile", "groups"]);
+        assert_eq!(p[0].display_name, "Single sign-on");
+
+        let err = |vars: &[(&str, &str)]| providers(vars).unwrap_err().to_string();
+        assert!(
+            err(&[("CONFVAULT_OIDC_PROVIDERS", "okta")]).contains("CONFVAULT_OIDC_OKTA_ISSUER")
+        );
+        assert!(
+            err(&[("CONFVAULT_OIDC_PROVIDERS", "Okta")])
+                .contains("not a valid provider id (lowercase")
+        );
+        assert!(err(&[("CONFVAULT_OIDC_PROVIDERS", "default")]).contains("not a valid"));
+        assert!(
+            err(&[
+                ("CONFVAULT_OIDC_PROVIDERS", "okta"),
+                ("CONFVAULT_OIDC_OKTA_ISSUER", "https://o.example"),
+                ("CONFVAULT_OIDC_OKTA_CLIENT_ID", "o"),
+            ])
+            .contains("CONFVAULT_OIDC_OKTA_CLIENT_SECRET is required")
+        );
+    }
 }

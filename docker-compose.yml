@@ -45,6 +45,8 @@ services:
       CONFVAULT_OIDC_SCOPES: ${CONFVAULT_OIDC_SCOPES:-profile email}
       CONFVAULT_OIDC_GROUPS_CLAIM: ${CONFVAULT_OIDC_GROUPS_CLAIM:-groups}
       CONFVAULT_OIDC_NAME: ${CONFVAULT_OIDC_NAME:-Single sign-on}
+      # More providers: see "Several providers" in docs/reference.md.
+      CONFVAULT_OIDC_PROVIDERS: ${CONFVAULT_OIDC_PROVIDERS:-}
       CONFVAULT_DRIVERS_DIR: /data/drivers
       CONFVAULT_SOURCES_DIR: /data/sources
       # Built-in HTTPS (see .env.example): your own cert, or a self-signed one.

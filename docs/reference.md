@@ -264,7 +264,7 @@ fields, the permission it needs, and a copy-as-curl button. Each endpoint's desc
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`, `GET /auth/sso`, `GET /auth/oidc/login` |
+| Auth | `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/password`, `GET /auth/sso`, `GET /auth/oidc/login`, `GET /auth/oidc/login/{provider}` |
 | Devices | `GET/POST /devices`, `GET/PUT/DELETE /devices/{hostname}`, `POST /devices/{hostname}/backup`, `POST /devices/{hostname}/reset-host-key`, `POST /devices/import` (CSV) |
 | Configs | `GET /devices/{hostname}/versions`, `GET /devices/{hostname}/versions/{n or latest}`, `GET /devices/{hostname}/diff?from=&to=`, `GET /search?q=&regex=&group=&limit=` |
 | Credentials | `GET /credentials`, `PUT/DELETE /credentials/{name}` (secrets are write-only; `private_key` adds an SSH key) |
@@ -334,6 +334,31 @@ SSO users are created on first login. Map IdP groups to roles with
 `PUT /api/v1/sso/group-mappings` (`[{"group_name": "netops", "role": "operator"}]`);
 roles from mappings are re-synced at every SSO login, roles assigned by an
 admin are kept. SSO accounts are never linked to existing local accounts.
+A name that is already taken gets `@sso` added (`@<provider>` for the
+providers below), then a number.
+
+*Several providers.* The settings above are the first provider. Name more
+in `CONFVAULT_OIDC_PROVIDERS` (comma-separated ids: lowercase letters,
+digits and `-`), and give each the same settings with its id in the name,
+upper-cased and with `-` as `_`:
+
+```sh
+CONFVAULT_OIDC_PROVIDERS=entra,partner-okta
+CONFVAULT_OIDC_ENTRA_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+CONFVAULT_OIDC_ENTRA_CLIENT_ID=...
+CONFVAULT_OIDC_ENTRA_CLIENT_SECRET=...
+CONFVAULT_OIDC_ENTRA_NAME=Entra ID
+CONFVAULT_OIDC_PARTNER_OKTA_ISSUER=...
+```
+
+The sign-in page shows a button for each. All use the same redirect URI.
+Groups from these providers are mapped with the id in front
+(`entra:netops`), so a provider cannot claim a group mapped for another;
+only the first provider's groups are used as they are. Users from
+different providers are always separate accounts, even with the same name
+or email. With Docker Compose, add the provider's variables in a
+`docker-compose.override.yml` under `services: api: environment:`; with
+Helm, in `config.extraEnv` (secrets through `valueFrom.secretKeyRef`).
 
 **Audit log**
 
@@ -1078,7 +1103,6 @@ Raise `--concurrency`, or run more workers, to shorten it.
 - The one-off `run` mode (no database) does not pin SSH host keys and cannot use jump hosts or SSH keys.
 - Jump hosts: one hop only (no chain of bastions); SSH private keys must be unencrypted. Inventory sources cannot name a jump host per device: set it on the device group, or on the device itself.
 - Built-in HTTPS has no client-certificate (mTLS) authentication and no HTTP-to-HTTPS redirect port.
-- Single OIDC provider per installation.
 - Config search covers each device's newest version only, not older history, and not retired devices.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
 - Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.

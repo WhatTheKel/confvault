@@ -26,16 +26,28 @@ export function Sso() {
     <>
       <PageHeader
         title="Single sign-on"
-        description="Sign in with Okta, Authentik or any OpenID Connect provider. The provider is set in the server environment (CONFVAULT_OIDC_*); roles come from group mappings here."
+        description="Sign in with Okta, Authentik or any OpenID Connect provider. Providers are set in the server environment (CONFVAULT_OIDC_*); roles come from group mappings here."
       />
       <Panel className="mb-5 p-4">
         {info.data ? (
           <div className="flex items-center gap-3">
             <Fingerprint size={20} className="text-muted" />
             {info.data.enabled ? (
-              <p>
-                <Badge tone="ok">Enabled</Badge> <span className="ml-1">Users see "Continue with {info.data.display_name}" on the sign-in page.</span>
-              </p>
+              <div>
+                <p>
+                  <Badge tone="ok">Enabled</Badge>{" "}
+                  <span className="ml-1">
+                    Users see {info.data.providers.map((p) => `"Continue with ${p.display_name}"`).join(" and ")} on the sign-in page.
+                  </span>
+                </p>
+                {info.data.providers.some((p) => p.id !== "default") && (
+                  <p className="mt-1.5 text-[12.5px] text-muted">
+                    Groups from {info.data.providers.filter((p) => p.id !== "default").map((p) => p.display_name).join(", ")} are mapped with the provider's
+                    id in front, for example <Mono>{info.data.providers.find((p) => p.id !== "default")!.id}:netops</Mono>, so one provider cannot claim
+                    another's group.
+                  </p>
+                )}
+              </div>
             ) : (
               <p className="text-muted">
                 <Badge>Not configured</Badge>{" "}

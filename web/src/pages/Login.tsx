@@ -74,15 +74,20 @@ export function Login() {
 
             {sso.data?.enabled && (
               <>
-                <Button
-                  className="mt-7 h-10 w-full"
-                  icon={<Fingerprint size={16} />}
-                  onClick={() => {
-                    window.location.href = `${sso.data!.login_url}?return_to=${encodeURIComponent(safeNext)}`;
-                  }}
-                >
-                  Continue with {sso.data.display_name}
-                </Button>
+                <div className="mt-7 flex flex-col gap-2.5">
+                  {sso.data.providers.map((p) => (
+                    <Button
+                      key={p.id}
+                      className="h-10 w-full"
+                      icon={<Fingerprint size={16} />}
+                      onClick={() => {
+                        window.location.href = `${p.login_url}?return_to=${encodeURIComponent(safeNext)}`;
+                      }}
+                    >
+                      Continue with {p.display_name}
+                    </Button>
+                  ))}
+                </div>
                 <div className="my-5 flex items-center gap-3 text-[12px] text-faint">
                   <span className="h-px flex-1 bg-line" /> or with a local account <span className="h-px flex-1 bg-line" />
                 </div>
@@ -164,7 +169,7 @@ export function Login() {
             Confvault backs up your routers, switches and firewalls on a schedule, hides their passwords and shows exactly what
             changed.
           </p>
-          <ConnectionPanel ssoName={sso.data?.enabled ? sso.data.display_name : null} />
+          <ConnectionPanel ssoName={sso.data?.enabled ? sso.data.providers.map((p) => p.display_name).join(" or ") : null} />
         </div>
 
         {/* A real capture of the Changes view (demo data), bleeding off the bottom right. */}

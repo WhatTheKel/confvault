@@ -29,7 +29,7 @@ pub mod tls;
 mod web;
 
 pub use auth::password;
-pub use oidc::OidcConfig;
+pub use oidc::{DEFAULT_PROVIDER, OidcConfig, valid_provider_id};
 pub use routes_jump::jump_spec;
 
 /// For `Option<Option<T>>` fields: a field that is present (even `null`)
@@ -61,7 +61,8 @@ pub struct ApiConfig {
     pub session_ttl: Duration,
     /// Trust `X-Forwarded-For` (only behind a reverse proxy you control).
     pub trust_proxy: bool,
-    pub oidc: Option<OidcConfig>,
+    /// Single sign-on providers, in login-page order.
+    pub oidc: Vec<OidcConfig>,
     /// Directory that file inventory sources (CSV/YAML `path`) are read from.
     pub sources_dir: std::path::PathBuf,
     /// Serving HTTPS directly (also marks cookies `Secure`).
@@ -85,7 +86,7 @@ pub struct Inner {
     pub store: Store,
     pub drivers: Arc<LiveDrivers>,
     pub cfg: ApiConfig,
-    oidc: Option<oidc::Oidc>,
+    oidc: Vec<oidc::Oidc>,
     /// The Git exporter (not started: call `spawn` on it).
     pub git: Option<Arc<gitexport::GitExporter>>,
     /// Sends notifications (not started: call `spawn` on it).
@@ -109,10 +110,20 @@ impl AppState {
         drivers: Arc<LiveDrivers>,
         cfg: ApiConfig,
     ) -> anyhow::Result<AppState> {
-        let oidc = match &cfg.oidc {
-            Some(o) => Some(oidc::Oidc::new(o.clone(), cfg.public_url.as_deref())?),
-            None => None,
-        };
+        let mut oidc = Vec::new();
+        for o in &cfg.oidc {
+            anyhow::ensure!(
+                valid_provider_id(&o.id),
+                "invalid single sign-on provider id {:?}: use lowercase letters, digits and -",
+                o.id
+            );
+            anyhow::ensure!(
+                cfg.oidc.iter().filter(|x| x.id == o.id).count() == 1,
+                "single sign-on provider {:?} is configured twice",
+                o.id
+            );
+            oidc.push(oidc::Oidc::new(o.clone(), cfg.public_url.as_deref())?);
+        }
         let git = cfg
             .git_dir
             .clone()

@@ -65,7 +65,6 @@ pub struct Me {
     api_key_id: Option<i64>,
 }
 
-/// Failed logins allowed per username within the window.
 /// Failed logins allowed in the window: for one username from one address,
 const MAX_FAILURES: i64 = 10;
 /// from one address for any usernames,
@@ -298,10 +297,21 @@ async fn version_info() -> Json<VersionInfo> {
 #[derive(Serialize, ToSchema)]
 pub struct SsoInfo {
     enabled: bool,
-    /// Label for the login button, e.g. "Okta".
+    /// Label for the first provider's login button, e.g. "Okta".
     display_name: Option<String>,
-    /// Where the login page should send the browser.
+    /// Where the login page should send the browser for the first provider.
     login_url: Option<String>,
+    /// Every provider, in the order to show them.
+    providers: Vec<SsoProvider>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SsoProvider {
+    id: String,
+    /// Label for the login button.
+    display_name: String,
+    /// Where the login page should send the browser.
+    login_url: String,
 }
 
 /// Whether single sign-on is configured (public; used by the login page).
@@ -309,17 +319,22 @@ pub struct SsoInfo {
 /// Permission: none (public).
 #[utoipa::path(get, path = "/auth/sso", tag = "auth", security(()), responses((status = 200, body = SsoInfo)))]
 async fn sso_info(State(s): State<AppState>) -> Json<SsoInfo> {
-    Json(match &s.cfg.oidc {
-        Some(o) => SsoInfo {
-            enabled: true,
-            display_name: Some(o.display_name.clone()),
-            login_url: Some("/api/v1/auth/oidc/login".into()),
-        },
-        None => SsoInfo {
-            enabled: false,
-            display_name: None,
-            login_url: None,
-        },
+    let providers: Vec<SsoProvider> = s
+        .cfg
+        .oidc
+        .iter()
+        .map(|o| SsoProvider {
+            id: o.id.clone(),
+            display_name: o.display_name.clone(),
+            login_url: format!("/api/v1/auth/oidc/login/{}", o.id),
+        })
+        .collect();
+    Json(SsoInfo {
+        enabled: !providers.is_empty(),
+        display_name: providers.first().map(|p| p.display_name.clone()),
+        // Unchanged from when there was only one provider.
+        login_url: (!providers.is_empty()).then(|| "/api/v1/auth/oidc/login".into()),
+        providers,
     })
 }
 

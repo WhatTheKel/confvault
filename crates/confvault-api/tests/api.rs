@@ -36,7 +36,7 @@ impl T {
             public_url: None,
             session_ttl: Duration::from_secs(3600),
             trust_proxy: false,
-            oidc: None,
+            oidc: vec![],
             sources_dir: std::env::temp_dir(),
             tls: false,
             git_dir: None,

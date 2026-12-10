@@ -160,10 +160,31 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Start SSO: redirects the browser to the identity provider.
+         * Start SSO with the first provider: redirects the browser to it.
          * @description Permission: none (public).
          */
         get: operations["oidc_login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/oidc/login/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start SSO with the provider named (see `GET /auth/sso`): redirects the
+         *     browser to it.
+         * @description Permission: none (public).
+         */
+        get: operations["oidc_login_with"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2396,11 +2417,20 @@ export interface components {
             role: string;
         };
         SsoInfo: {
-            /** @description Label for the login button, e.g. "Okta". */
+            /** @description Label for the first provider's login button, e.g. "Okta". */
             display_name?: string | null;
             enabled: boolean;
-            /** @description Where the login page should send the browser. */
+            /** @description Where the login page should send the browser for the first provider. */
             login_url?: string | null;
+            /** @description Every provider, in the order to show them. */
+            providers: components["schemas"]["SsoProvider"][];
+        };
+        SsoProvider: {
+            /** @description Label for the login button. */
+            display_name: string;
+            id: string;
+            /** @description Where the login page should send the browser. */
+            login_url: string;
         };
         StatusCounts: {
             /**
@@ -2804,6 +2834,37 @@ export interface operations {
                 content?: never;
             };
             /** @description SSO not configured */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    oidc_login_with: {
+        parameters: {
+            query?: {
+                /** @description Path to return to after login (must start with `/`). */
+                return_to?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Provider id */
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the identity provider */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such provider */
             404: {
                 headers: {
                     [name: string]: unknown;
