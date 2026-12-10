@@ -28,6 +28,7 @@ development. For a short introduction, see the [README](../README.md).
 - [Importing history from Git](#importing-history-from-git)
 - [One-off mode in Docker (no database)](#one-off-mode-in-docker-no-database)
 - [Writing a driver](#writing-a-driver)
+- [Performance](#performance)
 - [Known limitations](#known-limitations)
 - [Development](#development)
 - [License](#license)
@@ -1040,6 +1041,37 @@ netconf:
 Built-in drivers using these: `pfsense` and `opnsense` (SCP), `netconf`, `arista_eos_eapi`
 and `paloalto_panos_api` (HTTPS; for PAN-OS the credential set's password
 holds an API key).
+
+## Performance
+
+`examples/benchmark.sh` backs up simulated devices with one worker and
+reports the time taken. The simulator
+(`crates/confvault-transport/examples/ssh_sim.rs`) is an SSH server that
+answers as a Cisco IOS switch with a 9 KB configuration on every 127.x.y.z
+address, so each device is a separate SSH connection, login and session.
+It can add a delay before each answer, like a slow device, and change a
+share of configurations between passes.
+
+```sh
+cargo build --release -p confvault-cli
+cargo build --release -p confvault-transport --example ssh_sim
+DATABASE_URL=postgres://user:pass@host/empty_db examples/benchmark.sh
+```
+
+Results from December 2026, one worker with `--concurrency 500`, on a
+virtual machine with 8 cores and 23 GB of memory that also ran the
+simulator and PostgreSQL 17:
+
+| Devices | Delay per command | First backup of all | Second pass (5% changed) | Worker CPU | Worker peak memory | Database |
+|---|---|---|---|---|---|---|
+| 50,000 | none | 86 s (50,000 ok) | 69 s | 259 s | 262 MB | 264 MB |
+| 10,000 | 200 ms | 36 s (10,000 ok) | 30 s | 59 s | 270 MB | 67 MB |
+
+Unchanged configurations are compared and not stored again: the second
+50,000 pass saved only the 2,510 that changed. Real devices are slower to
+log in to and answer than the simulator, so expect a pass to be bound by
+device response times: roughly devices × seconds per device ÷ concurrency.
+Raise `--concurrency`, or run more workers, to shorten it.
 
 ## Known limitations
 
