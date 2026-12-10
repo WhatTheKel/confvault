@@ -5,6 +5,8 @@ import { useSearchParams } from "react-router";
 import { api, call } from "../api/client";
 import { Badge, Button, ErrorNote, Field, Input, cx } from "../components/ui";
 import { useVersion } from "../lib/version";
+import diffDark from "../assets/login-diff-dark.webp";
+import diffLight from "../assets/login-diff-light.webp";
 
 /** "TLSv1_3" -> "TLS 1.3". */
 const tlsLabel = (v?: string | null) => (v ? v.replace(/^TLSv?/i, "TLS ").replace("_", ".") : "TLS");
@@ -153,8 +155,8 @@ export function Login() {
         </footer>
       </main>
 
-      <aside className="hidden min-w-0 flex-col justify-center gap-12 border-l border-line bg-surface-2 px-14 py-14 lg:flex">
-        <div className="animate-fade max-w-[30rem]">
+      <aside className="hidden min-w-0 flex-col overflow-hidden border-l border-line bg-surface-2 lg:flex">
+        <div className="animate-fade px-14 pt-[11vh]">
           <h2 className="max-w-[16ch] text-[34px] leading-[1.12] font-semibold tracking-tight text-fg">
             Every configuration change, on record.
           </h2>
@@ -162,12 +164,22 @@ export function Login() {
             Confvault backs up your routers, switches and firewalls on a schedule, hides their passwords and shows exactly what
             changed.
           </p>
+          <ConnectionPanel ssoName={sso.data?.enabled ? sso.data.display_name : null} />
         </div>
-        <ConnectionPanel ssoName={sso.data?.enabled ? sso.data.display_name : null} />
+
+        {/* A real capture of the Changes view (demo data), bleeding off the bottom right. */}
+        <div className="relative mt-12 min-h-[260px] flex-1">
+          <div className="animate-rise absolute top-0 -right-12 left-14 min-w-[940px] overflow-hidden rounded-tl-xl border-t border-l border-line-strong shadow-panel [animation-delay:120ms] [animation-fill-mode:both]">
+            <img src={diffLight} width={940} height={649} loading="lazy" alt={DIFF_ALT} className="block dark:hidden h-auto w-full" />
+            <img src={diffDark} width={940} height={649} loading="lazy" alt={DIFF_ALT} className="hidden dark:block h-auto w-full" />
+          </div>
+        </div>
       </aside>
     </div>
   );
 }
+
+const DIFF_ALT = "The Changes view in Confvault, showing the lines added and removed between two versions of a router configuration";
 
 function useConnection() {
   return useQuery({ queryKey: ["connection"], queryFn: () => call(api.GET("/connection")), staleTime: Infinity });
@@ -193,21 +205,23 @@ function ConnectionPanel({ ssoName }: { ssoName?: string | null }) {
   rows.push(["Sign-in", ssoName ? `Local account or ${ssoName}` : "Local account"]);
 
   return (
-    <section aria-labelledby="conn-title" className="animate-fade max-w-[30rem]">
-      <h3 id="conn-title" className="flex items-center gap-2 text-[12.5px] font-medium text-fg">
-        <ShieldCheck size={15} className="text-faint" />
+    <section aria-labelledby="conn-title" className="mt-8">
+      <h3 id="conn-title" className="flex items-center gap-1.5 text-[12.5px] font-medium text-muted">
+        <ShieldCheck size={15} />
         This connection
       </h3>
-      <dl className="mt-3 divide-y divide-line rounded-lg border border-line bg-surface">
+      <dl className="mt-2.5 flex flex-wrap gap-x-9 gap-y-3 text-[13px]">
         {rows.map(([k, v]) => (
-          <div key={k} className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-3 px-4 py-2.5 text-[13px]">
-            <dt className="text-muted">{k}</dt>
-            <dd className="text-fg">{v}</dd>
+          <div key={k}>
+            <dt className="text-[12px] text-faint">{k}</dt>
+            <dd className="mt-0.5 text-fg">{v}</dd>
           </div>
         ))}
       </dl>
       {c?.tls && !c.post_quantum && (
-        <p className="mt-2.5 text-[12px] text-faint">This browser didn't offer a post-quantum key exchange. Recent versions of most browsers do.</p>
+        <p className="mt-3 max-w-[48ch] text-[12px] text-faint">
+          This browser didn't offer a post-quantum key exchange. Recent versions of most browsers do.
+        </p>
       )}
     </section>
   );
