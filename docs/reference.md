@@ -800,10 +800,10 @@ The chart in `deploy/helm/confvault` runs:
 - **Optionally a single-instance PostgreSQL.**
 
 ```sh
-docker build -t registry.example.com/confvault:0.1.0 . && docker push registry.example.com/confvault:0.1.0
+docker build -t registry.example.com/confvault:0.2.0 . && docker push registry.example.com/confvault:0.2.0
 helm install confvault deploy/helm/confvault -n confvault --create-namespace \
   --set image.repository=registry.example.com/confvault \
-  --set masterKey="$(docker run --rm registry.example.com/confvault:0.1.0 keygen)" \
+  --set masterKey="$(docker run --rm registry.example.com/confvault:0.2.0 keygen)" \
   --set postgresql.password='choose-one' \
   --set admin.password='choose-another' \
   --set ingress.enabled=true --set ingress.host=confvault.example.com \

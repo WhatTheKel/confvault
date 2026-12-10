@@ -9,11 +9,11 @@ regex = "1.13.2"
 anyhow = "1.0.105"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
-confvault-api = { version = "0.1.0", path = "../confvault-api" }
-confvault-core = { version = "0.1.0", path = "../confvault-core" }
-confvault-inventory = { version = "0.1.0", path = "../confvault-inventory" }
-confvault-store = { version = "0.1.0", path = "../confvault-store" }
-confvault-transport = { version = "0.1.0", path = "../confvault-transport" }
+confvault-api = { version = "0.2.0", path = "../confvault-api" }
+confvault-core = { version = "0.2.0", path = "../confvault-core" }
+confvault-inventory = { version = "0.2.0", path = "../confvault-inventory" }
+confvault-store = { version = "0.2.0", path = "../confvault-store" }
+confvault-transport = { version = "0.2.0", path = "../confvault-transport" }
 csv = "1.4.0"
 futures = "0.3.34"
 rand = "0.10.4"

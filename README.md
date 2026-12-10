@@ -133,6 +133,8 @@ Open `http://<server>:8080` and sign in as `admin`. Over plain HTTP from another
 
 For HTTPS, more workers, Kubernetes and all other options, see the
 [reference](docs/reference.md).
+What changed in each release, and what to check when upgrading, is in the
+[changelog](CHANGELOG.md).
 
 ## Passwords in backups
 
