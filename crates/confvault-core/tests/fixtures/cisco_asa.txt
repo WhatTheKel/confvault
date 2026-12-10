@@ -1,0 +1,34 @@
+prompt: 'asa1#'
+@@@ show version
+Cisco Adaptive Security Appliance Software Version 9.18(4)
+Device Manager Version 7.18(1)
+asa1 up 45 days 3 hours
+failover cluster up 45 days 3 hours
+Hardware:   ASA5516, 8192 MB RAM
+@@@ show inventory
+Name: "Chassis", DESCR: "ASA 5516-X with FirePOWER services"
+PID: ASA5516           , VID: V07     , SN: JAD123456AB
+@@@ show running-config
+: Saved
+:
+: Serial Number: JAD123456AB
+: Hardware:   ASA5516, 8192 MB RAM
+: Written by enable_15 at 10:20:11.123 UTC Mon Dec 7 2026
+!
+ASA Version 9.18(4)
+!
+hostname asa1
+enable password $sha512$5000$S3CR3Tab$cd pbkdf2
+passwd S3CR3T2KFQnbNIdI encrypted
+username admin password $sha512$5000$S3CR3Txy$zz pbkdf2 privilege 15
+interface GigabitEthernet1/1
+ nameif outside
+ security-level 0
+ ip address 192.0.2.1 255.255.255.0
+aaa-server TAC (inside) host 10.0.0.9
+ key S3CR3TTacKey
+snmp-server host inside 10.0.0.5 community S3CR3TComm version 2c
+tunnel-group 198.51.100.1 ipsec-attributes
+ ikev1 pre-shared-key S3CR3TPsk1
+Cryptochecksum:0a1b2c3d4e5f
+: end

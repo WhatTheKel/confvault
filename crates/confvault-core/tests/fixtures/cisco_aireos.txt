@@ -1,0 +1,15 @@
+prompt: '(Cisco Controller) >'
+@@@ show sysinfo
+Manufacturer's Name.............................. Cisco Systems Inc.
+Product Name..................................... Cisco Controller
+Product Version.................................. 8.10.190.0
+System Up Time................................... 40 days 3 hrs 1 mins 9 secs
+System Name...................................... wlc1
+@@@ show run-config commands
+config sysname wlc1
+config passwd-cleartext disable
+config mgmtuser add admin S3CR3Tpw read-write
+config radius auth add 1 10.0.0.9 1812 ascii S3CR3Tradius
+config wlan create 1 corp corp
+config wlan security wpa akm psk set-key ascii S3CR3Twlan 1
+config snmp community create S3CR3Tcomm

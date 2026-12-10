@@ -1,0 +1,10 @@
+prompt: '[admin@om2216 ~]$ '
+@@@ cat /etc/version 2>/dev/null || cat /etc/sw_version 2>/dev/null
+OM2200 Version 25.10.0 2026-10-01
+@@@ ogcli export 2>/dev/null || config -g config
+config.system.name om2216
+config.system.timezone UTC
+config.users.user1.username admin
+config.users.user1.password S3CR3Tpw
+config.system.snmp.community S3CR3Tcomm
+config.ports.port1.label console-sw1

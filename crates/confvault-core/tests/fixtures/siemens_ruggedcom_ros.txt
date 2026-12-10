@@ -1,0 +1,20 @@
+prompt: '>'
+@@@ type config.csv
+# ROS v5.8.0 RSG2488
+#
+# System Identification
+#
+System Name, Location, Contact
+"sw1", "Substation A", "noc@example.invalid"
+
+#
+# Passwords
+#
+Auth Type, Guest Username, Guest Password, Operator Username, Operator Password, Admin Username, Admin Password
+Local, guest, S3CR3Tg, operator, S3CR3To, admin, S3CR3Ta
+
+#
+# Port Parameters
+#
+Port, Name, Media, State
+1, "uplink", 1000TX, Enabled

@@ -1,0 +1,21 @@
+prompt: '[admin@MikroTik] > '
+@@@ /system resource print
+                   uptime: 3w2d4h10m
+                  version: 7.16 (stable)
+               build-time: 2026-10-01 10:00:00
+              free-memory: 812.4MiB
+             total-memory: 1024.0MiB
+                      cpu: ARM64
+                 cpu-load: 3%
+           free-hdd-space: 98.1MiB
+        architecture-name: arm64
+               board-name: RB5009UG+S+
+@@@ /export terse
+# 2026-12-09 10:00:00 by RouterOS 7.16
+# software id = ABCD-1234
+/interface bridge add name=bridge1
+/ip address add address=10.0.0.1/24 interface=bridge1
+/interface wireless security-profiles add name=corp wpa2-pre-shared-key=S3CR3Twifi
+/ppp secret add name=vpnuser password=S3CR3Tppp service=l2tp
+/radius add address=10.0.0.9 secret="S3CR3T rad" service=login
+/system identity set name=MikroTik

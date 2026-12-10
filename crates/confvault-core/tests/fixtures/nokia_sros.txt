@@ -1,0 +1,34 @@
+prompt: 'A:pe1# '
+@@@ show version
+TiMOS-C-23.10.R2 cpm/x86_64 Nokia 7750 SR Copyright (c) 2000-2026 Nokia.
+All rights reserved. All use subject to applicable license agreements.
+Built on Thu Nov 30 10:00:00 PST 2026 by builder in /builds/c/2310B/R2/panos/main/sros
+@@@ admin display-config
+# TiMOS-C-23.10.R2 cpm/x86_64 Nokia 7750 SR Copyright (c) 2000-2026 Nokia.
+# All rights reserved. All use subject to applicable license agreements.
+# Generated WED DEC 09 10:00:00 2026 UTC
+
+exit all
+configure
+#--------------------------------------------------
+echo "System Configuration"
+#--------------------------------------------------
+    system
+        name "pe1"
+        security
+            user "admin"
+                password "S3CR3Thash" hash2
+                access console
+            exit
+        exit
+    exit
+    router Base
+        bgp
+            group "ebgp"
+                authentication-key "S3CR3Tbgp" hash2
+            exit
+        exit
+    exit
+exit all
+
+# Finished WED DEC 09 10:00:01 2026 UTC

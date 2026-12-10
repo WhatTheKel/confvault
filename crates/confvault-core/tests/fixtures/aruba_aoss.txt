@@ -1,0 +1,21 @@
+prompt: 'HP 2530-24G#'
+@@@ show version
+Image stamp:    /ws/swbuildm/rel_ukiah_qaoff/code/build/bom(swbuildm_rel_ukiah_qaoff_rel_ukiah)
+                Jan 10 2026 10:00:00
+                YA.16.11.0016
+                1223
+Boot Image:     Primary
+@@@ show running-config
+Running configuration:
+; J9776A Configuration Editor; Created on release #YA.16.11.0016
+; Ver #14:01.44.00.04.19.02.13.98.82.34.61.18.28.f3.84.9c.63.ff.37.27:05
+hostname "HP 2530-24G"
+password minimum-length 8
+snmp-server community "S3CR3Tcomm" operator
+radius-server host 10.0.0.9 key "S3CR3Tradius"
+vlan 1
+   name "DEFAULT_VLAN"
+   untagged 1-24
+   exit
+password manager user-name "admin" sha1 "S3CR3Tsha1hash"
+password operator user-name "op" sha1 "S3CR3Tophash"

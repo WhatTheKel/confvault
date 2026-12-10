@@ -1,0 +1,46 @@
+prompt: 'R1#'
+@@@ show version
+Cisco IOS XE Software, Version 17.09.04a
+Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a, RELEASE SOFTWARE (fc3)
+R1 uptime is 3 weeks, 2 days, 4 hours, 10 minutes
+System returned to ROM by Reload Command
+System restarted at 09:12:44 UTC Mon Nov 16 2026
+cisco C9300-48P (X86) processor with 1331245K/6147K bytes of memory.
+@@@ show inventory
+NAME: "c93xx Stack", DESCR: "c93xx Stack"
+PID: C9300-48P         , VID: V02  , SN: FOC2233X0AB
+@@@ show running-config
+Building configuration...
+
+Current configuration : 4211 bytes
+!
+! Last configuration change at 10:02:11 UTC Tue Dec 8 2026 by admin
+! NVRAM config last updated at 10:02:15 UTC Tue Dec 8 2026 by admin
+!
+version 17.9
+service password-encryption
+hostname R1
+!
+enable secret 9 $9$S3CR3Tabc$def
+!
+username admin privilege 15 secret 9 $9$S3CR3Txyz$uvw
+aaa new-model
+!
+interface GigabitEthernet1/0/1
+ description uplink
+ ip address 10.0.0.1 255.255.255.0
+ ip ospf authentication-key 7 S3CR3T0822
+!
+router bgp 65000
+ neighbor 10.0.0.2 remote-as 65001
+ neighbor 10.0.0.2 password 7 S3CR3T1511
+!
+snmp-server community S3CR3Tcomm RO
+tacacs server T1
+ address ipv4 10.0.0.9
+ key 7 S3CR3T070C
+ntp server 10.0.0.10
+line vty 0 4
+ password 7 S3CR3T1511021F
+ transport input ssh
+end

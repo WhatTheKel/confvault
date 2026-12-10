@@ -1,0 +1,21 @@
+! ==== display version ====
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 8.220 (NE40E V800R023C00SPC100)
+
+! ==== display current-configuration ====
+!Software Version V800R023C00SPC100
+#
+ sysname R1
+#
+aaa
+ local-user admin password irreversible-cipher <removed>
+ local-user admin service-type ssh
+#
+snmp-agent community read cipher <removed>
+#
+radius-server template rad1
+ radius-server shared-key cipher <removed>
+#
+ssh server cipher aes256_ctr aes128_ctr
+#
+return

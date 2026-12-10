@@ -1,0 +1,34 @@
+prompt: 'FGT1 #'
+@@@ config global => 'FGT1 (global) #'
+@@@ get system status
+Version: FortiGate-600E v7.4.4,build2662,240514 (GA.F)
+Virus-DB: 92.08710(2026-12-09 09:32)
+Serial-Number: FG6H0E0000000001
+Hostname: FGT1
+Virtual domain configuration: multiple
+System time: Wed Dec  9 10:00:00 2026
+Uptime: 41 days,  3 hours,  2 minutes
+@@@ end => 'FGT1 #'
+@@@ show
+#config-version=FG6H0E-7.4.4-FW-build2662-240514:opmode=0:vdom=1:user=admin
+#conf_file_ver=98765432109876543
+#buildno=2662
+config vdom
+edit root
+next
+end
+config global
+config system admin
+    edit "admin"
+        set password ENC SH2S3CR3Tglobal
+    next
+end
+end
+config vdom
+edit root
+config vpn ipsec phase1-interface
+    edit "to-dc"
+        set psksecret ENC S3CR3Tvdompsk
+    next
+end
+end

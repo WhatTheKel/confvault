@@ -1,0 +1,42 @@
+prompt: 'admin@mx1>'
+@@@ show version
+Hostname: mx1
+Model: mx204
+Junos: 23.4R2-S2.1
+@@@ show chassis hardware
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                ABC1234           MX204
+@@@ show configuration
+## Last commit: 2026-12-08 10:00:00 UTC by admin
+version 23.4R2-S2.1;
+system {
+    host-name mx1;
+    root-authentication {
+        encrypted-password "$6$S3CR3Tabc$def"; ## SECRET-DATA
+    }
+    login {
+        user admin {
+            class super-user;
+            authentication {
+                encrypted-password "$6$S3CR3Txyz$uvw"; ## SECRET-DATA
+            }
+        }
+    }
+    tacplus-server {
+        10.0.0.9 secret "$9$S3CR3Tq"; ## SECRET-DATA
+    }
+}
+snmp {
+    community S3CR3Tro {
+        authorization read-only;
+    }
+}
+protocols {
+    bgp {
+        group ebgp {
+            authentication-key "$9$S3CR3Tbgp"; ## SECRET-DATA
+            neighbor 10.1.1.1;
+        }
+    }
+}

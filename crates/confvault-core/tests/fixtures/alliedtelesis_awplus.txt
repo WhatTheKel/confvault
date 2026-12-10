@@ -1,0 +1,21 @@
+prompt: 'awplus#'
+@@@ show version
+AlliedWare Plus (TM) 5.5.3 01/10/26 10:00:00
+Build name : x930-5.5.3-0.1.rel
+Build date : Wed Jan 10 10:00:00 NZDT 2026
+Build type : RELEASE
+@@@ show running-config
+!
+service password-encryption
+!
+hostname awplus
+!
+username manager privilege 15 password 8 $1$S3CR3Tab$cd
+aaa authentication login default group radius local
+radius-server host 10.0.0.9 key 8 S3CR3Txyz
+snmp-server community S3CR3Tro ro
+!
+interface port1.0.1
+ description uplink
+!
+end

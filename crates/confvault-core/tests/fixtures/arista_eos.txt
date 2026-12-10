@@ -1,0 +1,31 @@
+prompt: 'leaf1#'
+@@@ show version
+Arista DCS-7050SX3-48YC8
+Hardware version: 11.00
+Software image version: 4.31.2F
+Uptime: 6 weeks, 2 days, 3 hours and 4 minutes
+Free memory: 5233432 kB
+@@@ show inventory
+System information
+  Model                    Description
+  ------------------------ ----------------------------------------------------
+  DCS-7050SX3-48YC8        48x25GbE SFP and 8x100GbE QSFP switch
+@@@ show running-config
+! Command: show running-config
+! device: leaf1 (DCS-7050SX3-48YC8, EOS-4.31.2F)
+!
+! boot system flash:/EOS-4.31.2F.swi
+!
+hostname leaf1
+username admin privilege 15 role network-admin secret sha512 $6$S3CR3Tab$cd
+enable password sha512 $6$S3CR3Ten$ab
+tacacs-server host 10.0.0.9 key 7 S3CR3T0207
+snmp-server community S3CR3Tro ro
+interface Ethernet1
+   description to-spine1
+   no switchport
+   ip address 10.1.1.0/31
+router bgp 65101
+   neighbor 10.1.1.1 remote-as 65000
+   neighbor 10.1.1.1 password 7 S3CR3Tbgp==
+end

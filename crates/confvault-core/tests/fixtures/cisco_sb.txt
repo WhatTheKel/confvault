@@ -1,0 +1,23 @@
+prompt: 'switch1a2b3c#'
+@@@ show version
+SW version    3.1.1.7 ( date  26-Jun-2022 time  13:18:11 )
+Boot version  1.4.1.03 ( date  21-Feb-2018 time  14:44:01 )
+HW version    V02
+@@@ show running-config
+config-file-header
+switch1a2b3c
+v3.1.1.7 / RCBS3.1_950_377_134
+CLI v1.0
+file SSD indicator encrypted
+@
+hostname switch1a2b3c
+ip ssh password-auth
+passwords complexity enable
+username cisco password encrypted S3CR3T5b0ccc1d privilege 15
+enable password level 15 encrypted S3CR3T9a8b7c
+snmp-server community S3CR3Tcomm ro view Default
+encrypted radius-server host 10.0.0.9 key S3CR3TAbC== priority 1
+interface GigabitEthernet1
+ description uplink
+ switchport mode trunk
+exit

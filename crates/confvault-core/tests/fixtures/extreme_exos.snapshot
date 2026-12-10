@@ -1,0 +1,19 @@
+# ==== show version ====
+Switch      : 800616-00-08 1805G-00001 Rev 8.0 BootROM: 2.0.1.7    IMG: 32.6.1.4
+Slot-1      : 800616-00-08 1805G-00001 Rev 8.0 BootROM: 2.0.1.7    IMG: 32.6.1.4
+Image   : ExtremeXOS version 32.6.1.4 by release-manager
+          on Wed Jan 10 10:00:00 EST 2026
+
+# ==== show configuration ====
+#
+# Module devmgr configuration.
+#
+configure snmp sysName "X440G2-48p-10G4"
+#
+# Module aaa configuration.
+#
+create account admin admin encrypted "<removed>"
+configure account admin password-policy min-length 8
+configure radius mgmt-access primary server 10.0.0.9 1812 client-ip 10.0.0.1 vr VR-Mgmt shared-secret encrypted "<removed>"
+configure snmpv3 add community encrypted "<removed>" name encrypted "<removed>" user "v1v2c_ro"
+configure vlan Default ipaddress 10.0.0.1 255.255.255.0

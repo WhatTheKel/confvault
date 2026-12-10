@@ -1,0 +1,25 @@
+prompt: 'cx1#'
+@@@ show version
+-----------------------------------------------------------------------------
+ArubaOS-CX
+(c) Copyright 2017-2026 Hewlett Packard Enterprise Development LP
+-----------------------------------------------------------------------------
+Version      : FL.10.13.1000
+Build Date   : 2026-02-01 10:00:00 UTC
+Active Image : primary
+@@@ show running-config
+Current configuration:
+!
+!Version ArubaOS-CX FL.10.13.1000
+!export-password: default
+hostname cx1
+password complexity
+user admin group administrators password ciphertext S3CR3TAQBapQ==
+radius-server host 10.0.0.9 key ciphertext S3CR3TAQBrad==
+snmp-server community S3CR3Tcomm
+ntp server 10.0.0.10
+interface 1/1/1
+    description uplink
+    no shutdown
+router ospf 1
+    area 0.0.0.0

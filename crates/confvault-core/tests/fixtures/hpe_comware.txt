@@ -1,0 +1,30 @@
+prompt: '<HPE-5130>'
+@@@ display version
+HPE Comware Software, Version 7.1.070, Release 3506P10
+Copyright (c) 2010-2026 Hewlett Packard Enterprise Development LP
+HPE 5130-24G-4SFP+ EI Switch uptime is 0 weeks, 41 days, 3 hours, 2 minutes
+Last reboot reason : User reboot
+@@@ display current-configuration
+#
+ version 7.1.070, Release 3506P10
+#
+ sysname HPE-5130
+#
+ password-recovery enable
+#
+radius scheme rad1
+ primary authentication 10.0.0.9
+ key authentication cipher $c$3$S3CR3Tradius
+#
+snmp-agent community read simple S3CR3Tro
+snmp-agent community write cipher $c$3$S3CR3Trw
+snmp-agent usm-user v3 u1 g1 cipher authentication-mode sha $c$3$S3CR3Tauth privacy-mode aes128 $c$3$S3CR3Tpriv
+#
+local-user admin class manage
+ password hash $h$6$S3CR3Tab$cd
+ service-type ssh
+#
+interface GigabitEthernet1/0/1
+ description uplink
+#
+return

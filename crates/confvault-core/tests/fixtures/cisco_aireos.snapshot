@@ -1,0 +1,14 @@
+# ==== show sysinfo ====
+Manufacturer's Name.............................. Cisco Systems Inc.
+Product Name..................................... Cisco Controller
+Product Version.................................. 8.10.190.0
+System Name...................................... wlc1
+
+# ==== show run-config commands ====
+config sysname wlc1
+config passwd-cleartext disable
+config mgmtuser add admin <removed> read-write
+config radius auth add 1 10.0.0.9 1812 ascii <removed>
+config wlan create 1 corp corp
+config wlan security wpa akm psk set-key ascii <removed> 1
+config snmp community create <removed>

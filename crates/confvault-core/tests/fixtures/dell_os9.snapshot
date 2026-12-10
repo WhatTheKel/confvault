@@ -1,0 +1,19 @@
+! ==== show version ====
+Dell Real Time Operating System Software
+Dell Operating System Version: 2.0
+Dell Application Software Version: 9.14(2.16)
+System Type: S4048-ON
+
+! ==== show running-config ====
+! Version 9.14(2.16)
+!
+service password-encryption
+hostname Dell-S4048
+enable secret 5 <removed>
+username admin password 7 <removed> privilege 15
+tacacs-server host 10.0.0.9 key 7 <removed>
+snmp-server community <removed> ro
+interface TenGigabitEthernet 1/1
+ description uplink
+ no shutdown
+end

@@ -1,0 +1,25 @@
+! ==== show version ====
+  Copyright (c) Ruckus Networks, Inc. All rights reserved.
+    UNIT 1: compiled on Mar  1 2026 at 10:00:00 labeled as SPR09010m
+      (31457280 bytes) from Primary SPR09010m.bin (UFI)
+        SW: Version 09.0.10mT213
+  HW: Stackable ICX7150-48P-POE
+==========================================================================
+
+! ==== show running-config ====
+!
+ver 09.0.10mT213
+!
+stack unit 1
+  module 1 icx7150-48p-poe-port-management-module
+!
+hostname ICX7150-48P Router
+enable super-user-password 8 <removed>
+username admin password 8 <removed>
+aaa authentication login default radius local
+radius-server host 10.0.0.9 auth-port 1812 acct-port 1813 default key 2 <removed>
+snmp-server community 2 <removed> ro
+interface ethernet 1/1/1
+ port-name uplink
+!
+end

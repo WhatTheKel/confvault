@@ -1,0 +1,24 @@
+! ==== show chassis ====
+chassis
+ chassis-status
+  model RX1500
+  serial-number RX1500-0001
+
+! ==== show running-config | nomore ====
+admin
+ hostname rx1500
+ users userid admin
+  password <removed>
+  role administrator
+ !
+!
+interface switch lm1/1
+ description uplink
+!
+snmp community <removed>
+!
+routing bgp
+ neighbor 10.1.1.1
+  community 65000:100
+ !
+!

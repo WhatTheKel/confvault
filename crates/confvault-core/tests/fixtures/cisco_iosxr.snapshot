@@ -1,0 +1,30 @@
+! ==== show version ====
+Cisco IOS XR Software, Version 7.9.2
+cisco ASR9K Series (Intel 686 F6M14S4) processor with 12582912K bytes of memory.
+
+! ==== show inventory ====
+NAME: "Rack 0", DESCR: "ASR 9006 4 Line Card Slot Chassis with V2 AC PEM"
+PID: ASR-9006-AC-V2, VID: V01, SN: FOX1234ABCD
+
+! ==== show running-config ====
+!! IOS XR Configuration 7.9.2
+!
+hostname pe1
+username admin
+ group root-lr
+ secret 10 <removed>
+!
+tacacs-server host 10.0.0.9 port 49
+ key 7 <removed>
+!
+snmp-server community <removed> RO
+key chain KC
+ key 1
+  key-string password <removed>
+!
+router bgp 65000
+ neighbor 10.1.1.1
+  remote-as 65001
+  password encrypted <removed>
+!
+end

@@ -1,0 +1,25 @@
+! ==== show version ====
+Dell SmartFabric OS10 Enterprise
+Copyright (c) 1999-2026 by Dell Inc. All Rights Reserved.
+OS Version: 10.5.6.2
+Build Version: 10.5.6.2.71
+Build Time: 2026-03-01T10:00:00+0000
+System Type: S5248F-ON
+Architecture: x86_64
+
+! ==== show running-configuration ====
+! Version 10.5.6.2
+!
+hostname OS10
+username admin password <removed> role sysadmin priv-lvl 15
+password-attributes min-length 9
+snmp-server community <removed> ro
+radius-server host 10.0.0.9 key 9 <removed>
+interface ethernet1/1/1
+ description uplink
+ no shutdown
+router bgp 65000
+ neighbor 10.1.1.1
+  remote-as 65001
+  password 9 <removed>
+  no shutdown

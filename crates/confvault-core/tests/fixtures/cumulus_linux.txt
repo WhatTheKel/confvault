@@ -1,0 +1,12 @@
+prompt: 'cumulus@leaf01:mgmt:~$ '
+@@@ cat /etc/lsb-release
+DISTRIB_ID="Cumulus Linux"
+DISTRIB_RELEASE=5.9.1
+DISTRIB_DESCRIPTION="Cumulus Linux 5.9.1"
+@@@ nv config show -o commands | cat
+nv set interface swp1 link state up
+nv set system hostname leaf01
+nv set system aaa user cumulus hashed-password '$6$S3CR3Tab$cd'
+nv set system aaa user cumulus role system-admin
+nv set service snmp-server readonly-community S3CR3Tro access any
+nv set vrf default router bgp neighbor 10.0.0.2 password 'S3CR3Tbgp'

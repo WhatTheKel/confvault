@@ -1,0 +1,28 @@
+# ==== get system status ====
+Version: FortiGate-600E v7.4.4,build2662,240514 (GA.F)
+Serial-Number: FG6H0E0000000001
+Hostname: FGT1
+Virtual domain configuration: multiple
+
+# ==== show ====
+#config-version=FG6H0E-7.4.4-FW-build2662-240514:opmode=0:vdom=1:user=admin
+#buildno=2662
+config vdom
+edit root
+next
+end
+config global
+config system admin
+    edit "admin"
+        set password ENC <removed>
+    next
+end
+end
+config vdom
+edit root
+config vpn ipsec phase1-interface
+    edit "to-dc"
+        set psksecret ENC <removed>
+    next
+end
+end

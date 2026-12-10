@@ -1,0 +1,15 @@
+prompt: 'vyos@vyos:~$ '
+@@@ show version | cat
+Version:          VyOS 1.4.0
+Release train:    sagitta
+Built on:         Mon 01 Jan 2026 10:00 UTC
+Hardware model:   Standard PC
+Uptime: 41 days, 3:02
+@@@ show configuration commands | cat
+set interfaces ethernet eth0 address '10.0.0.1/24'
+set interfaces wireguard wg0 private-key 'S3CR3TaGVsbG8='
+set service snmp community S3CR3Tro authorization 'ro'
+set system host-name 'vyos'
+set system login user vyos authentication encrypted-password '$6$S3CR3Tab$cd'
+set system login user vyos authentication public-keys k1 type 'ssh-ed25519'
+set vpn ipsec authentication psk p1 secret 'S3CR3Tpsk'

@@ -1,0 +1,30 @@
+prompt: 'n9k1#'
+@@@ show version
+Cisco Nexus Operating System (NX-OS) Software
+  NXOS: version 10.3(4a)
+  NXOS image file is: bootflash:///nxos64-cs.10.3.4a.M.bin
+Kernel uptime is 41 day(s), 3 hour(s), 2 minute(s), 9 second(s)
+Last reset at 271828 usecs after Mon Oct 26 09:00:00 2026
+@@@ show inventory
+NAME: "Chassis",  DESCR: "Nexus9000 C93180YC-FX Chassis"
+PID: N9K-C93180YC-FX     ,  VID: V03 ,  SN: FDO23450ABC
+@@@ show running-config
+!Command: show running-config
+!Running configuration last done at: Tue Dec  8 10:00:00 2026
+!Time: Wed Dec  9 11:00:00 2026
+
+version 10.3(4a) Bios:version 05.47
+hostname n9k1
+feature bgp
+username admin password 5 $5$S3CR3Tab$cd  role network-admin
+no password strength-check
+snmp-server user admin network-admin auth md5 0xS3CR3T11 priv 0xS3CR3T22 localizedkey
+snmp-server community S3CR3Tro group network-operator
+tacacs-server host 10.0.0.9 key 7 "S3CR3Tkey"
+interface Ethernet1/1
+  description to-spine
+  no shutdown
+router bgp 65000
+  neighbor 10.1.1.1
+    remote-as 65001
+    password 3 S3CR3Tbgp

@@ -1,0 +1,42 @@
+# ==== show version ====
+Hostname: mx1
+Model: mx204
+Junos: 23.4R2-S2.1
+
+# ==== show chassis hardware ====
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                ABC1234           MX204
+
+# ==== show configuration ====
+version 23.4R2-S2.1;
+system {
+    host-name mx1;
+    root-authentication {
+        encrypted-password "<removed>"; ## SECRET-DATA
+    }
+    login {
+        user admin {
+            class super-user;
+            authentication {
+                encrypted-password "<removed>"; ## SECRET-DATA
+            }
+        }
+    }
+    tacplus-server {
+        10.0.0.9 secret "<removed>"; ## SECRET-DATA
+    }
+}
+snmp {
+    community <removed> {
+        authorization read-only;
+    }
+}
+protocols {
+    bgp {
+        group ebgp {
+            authentication-key "<removed>"; ## SECRET-DATA
+            neighbor 10.1.1.1;
+        }
+    }
+}

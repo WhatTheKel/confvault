@@ -1,0 +1,23 @@
+prompt: 'Dell-S4048#'
+@@@ show version
+Dell Real Time Operating System Software
+Dell Operating System Version: 2.0
+Dell Application Software Version: 9.14(2.16)
+Dell-S4048 uptime is 41 day(s), 3 hour(s), 2 minute(s)
+System Type: S4048-ON
+@@@ show running-config
+Current Configuration ...
+! Version 9.14(2.16)
+! Last configuration change at Tue Dec  8 10:00:00 2026 by admin
+! Startup-config last updated at Tue Dec  8 10:05:00 2026 by admin
+!
+service password-encryption
+hostname Dell-S4048
+enable secret 5 $1$S3CR3Tab$cd
+username admin password 7 S3CR3T1d28e9 privilege 15
+tacacs-server host 10.0.0.9 key 7 S3CR3T9a1f
+snmp-server community S3CR3Tcomm ro
+interface TenGigabitEthernet 1/1
+ description uplink
+ no shutdown
+end

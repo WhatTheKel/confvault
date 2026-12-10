@@ -1,0 +1,24 @@
+prompt: '<R1>'
+@@@ display version
+Huawei Versatile Routing Platform Software
+VRP (R) software, Version 8.220 (NE40E V800R023C00SPC100)
+HUAWEI NE40E-X8A uptime is 41 days, 3 hours, 2 minutes
+@@@ display current-configuration
+!Software Version V800R023C00SPC100
+!Last configuration was updated at 2026-12-08 10:00:00+00:00 by admin
+!Last configuration was saved at 2026-12-08 10:05:00+00:00 by admin
+#
+ sysname R1
+#
+aaa
+ local-user admin password irreversible-cipher $1c$S3CR3Tabc$
+ local-user admin service-type ssh
+#
+snmp-agent community read cipher %^%#S3CR3Tcomm%^%#
+#
+radius-server template rad1
+ radius-server shared-key cipher %^%#S3CR3Trad%^%#
+#
+ssh server cipher aes256_ctr aes128_ctr
+#
+return

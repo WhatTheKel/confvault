@@ -1,0 +1,16 @@
+# ==== /system resource print ====
+                  version: 7.16 (stable)
+               build-time: 2026-10-01 10:00:00
+             total-memory: 1024.0MiB
+                      cpu: ARM64
+        architecture-name: arm64
+               board-name: RB5009UG+S+
+
+# ==== /export terse ====
+# software id = ABCD-1234
+/interface bridge add name=bridge1
+/ip address add address=10.0.0.1/24 interface=bridge1
+/interface wireless security-profiles add name=corp wpa2-pre-shared-key=<removed>
+/ppp secret add name=vpnuser password=<removed> service=l2tp
+/radius add address=10.0.0.9 secret=<removed> service=login
+/system identity set name=MikroTik

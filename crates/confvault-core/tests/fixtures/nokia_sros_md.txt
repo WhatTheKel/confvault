@@ -1,0 +1,34 @@
+prompt: 'A:admin@pe1# '
+@@@ show version
+TiMOS-C-23.10.R2 cpm/x86_64 Nokia 7750 SR Copyright (c) 2000-2026 Nokia.
+@@@ admin show configuration
+# TiMOS-C-23.10.R2 cpm/x86_64 Nokia 7750 SR Copyright (c) 2000-2026 Nokia.
+# Configuration format version 23.10 revision 0
+
+# Generated 2026-12-09T10:00:00.0+00:00 by admin from 192.0.2.50
+# Commit ID 42
+#   Committed 2026-12-08T10:00:00.0+00:00 by admin (MD-CLI) from 192.0.2.50
+
+configure {
+    system {
+        name "pe1"
+        security {
+            user-params {
+                local-user {
+                    user "admin" {
+                        password "$2y$10$S3CR3Tabc"
+                    }
+                }
+            }
+        }
+    }
+    router "Base" {
+        bgp {
+            group "ebgp" {
+                authentication-key "S3CR3Tbgp" hash2
+            }
+        }
+    }
+}
+
+# Finished 2026-12-09T10:00:01.0+00:00

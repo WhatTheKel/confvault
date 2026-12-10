@@ -1,0 +1,16 @@
+# ==== show running-config ====
+Preparing to Display Configuration...
+#
+# box type             : VSP-8404
+# software version     : 8.10.1.0
+#
+config terminal
+prompt "VSP-8404"
+snmp-server community <removed> index first secname "readview"
+radius enable
+radius server host 10.0.0.9 key <removed> used-by cli
+interface GigabitEthernet 1/1
+name "uplink"
+no shutdown
+exit
+end

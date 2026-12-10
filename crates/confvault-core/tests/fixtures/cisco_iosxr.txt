@@ -1,0 +1,35 @@
+prompt: 'RP/0/RSP0/CPU0:pe1#'
+@@@ show version
+Wed Dec  9 10:00:01.456 UTC
+Cisco IOS XR Software, Version 7.9.2
+System uptime is 12 weeks, 1 day, 2 hours, 3 minutes
+cisco ASR9K Series (Intel 686 F6M14S4) processor with 12582912K bytes of memory.
+@@@ show inventory
+Wed Dec  9 10:00:02.001 UTC
+NAME: "Rack 0", DESCR: "ASR 9006 4 Line Card Slot Chassis with V2 AC PEM"
+PID: ASR-9006-AC-V2, VID: V01, SN: FOX1234ABCD
+@@@ show running-config
+Wed Dec  9 10:00:03.789 UTC
+Building configuration...
+!! IOS XR Configuration 7.9.2
+!! Last configuration change at Tue Dec  8 09:00:00 2026 by admin
+!
+hostname pe1
+username admin
+ group root-lr
+ secret 10 $6$S3CR3Tsalt$hash
+!
+tacacs-server host 10.0.0.9 port 49
+ key 7 S3CR3T0822455D
+!
+snmp-server community S3CR3Tro RO
+key chain KC
+ key 1
+  key-string password S3CR3T1306
+!
+router bgp 65000
+ neighbor 10.1.1.1
+  remote-as 65001
+  password encrypted S3CR3T1511
+!
+end

@@ -1070,6 +1070,21 @@ cargo clippy --all-targets
 Database tests create a throwaway database each and are skipped when
 `DATABASE_URL` is unset.
 
+Every built-in terminal driver is tested against saved device output in
+`crates/confvault-core/tests/fixtures/`: `<driver>.txt` holds the prompt
+and the output of each command, and `<driver>.snapshot` the exact snapshot
+the driver must produce. Every secret planted in the output contains
+`S3CR3T`, and the test fails if one survives, if a line still looks like a
+secret, or if the snapshot differs. After changing a driver on purpose,
+rewrite the snapshots and read the difference before committing:
+
+```sh
+UPDATE_FIXTURES=1 cargo test -p confvault-core --test driver_fixtures
+git diff crates/confvault-core/tests/fixtures
+```
+
+A new built-in driver needs a fixture too: the test fails without one.
+
 Web GUI (Node 22):
 
 ```sh

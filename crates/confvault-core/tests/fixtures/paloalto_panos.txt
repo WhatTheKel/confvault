@@ -1,0 +1,58 @@
+prompt: 'admin@fw1(active)>'
+@@@ show system info
+hostname: fw1
+ip-address: 10.0.0.20
+model: PA-3220
+serial: 013201000001
+sw-version: 11.1.4
+uptime: 41 days, 3:02:11
+app-version: 8888-9001
+threat-version: 8888-9001
+time: Wed Dec  9 10:00:00 2026
+@@@ show config running
+config {
+  mgt-config {
+    users {
+      admin {
+        phash $5$S3CR3Tsalt$hash;
+        permissions {
+          role-based {
+            superuser yes;
+          }
+        }
+      }
+    }
+  }
+  shared {
+    server-profile {
+      radius {
+        rad1 {
+          server {
+            r1 {
+              secret -AQ==S3CR3Tradius;
+              ip-address 10.0.0.9;
+            }
+          }
+        }
+      }
+    }
+  }
+  devices {
+    localhost.localdomain {
+      deviceconfig {
+        system {
+          hostname fw1;
+          snmp-setting {
+            access-setting {
+              version {
+                v2c {
+                  snmp-community-string S3CR3Tcomm;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# ==== display version ====
+HPE Comware Software, Version 7.1.070, Release 3506P10
+Copyright (c) 2010-2026 Hewlett Packard Enterprise Development LP
+
+# ==== display current-configuration ====
+#
+ version 7.1.070, Release 3506P10
+#
+ sysname HPE-5130
+#
+ password-recovery enable
+#
+radius scheme rad1
+ primary authentication 10.0.0.9
+ key authentication cipher <removed>
+#
+snmp-agent community read simple <removed>
+snmp-agent community write cipher <removed>
+snmp-agent usm-user v3 u1 g1 cipher authentication-mode sha <removed> privacy-mode aes128 <removed>
+#
+local-user admin class manage
+ password hash <removed>
+ service-type ssh
+#
+interface GigabitEthernet1/0/1
+ description uplink
+#
+return

@@ -1,0 +1,28 @@
+prompt: 'SSH@ICX7150-48P Router#'
+@@@ show version
+  Copyright (c) Ruckus Networks, Inc. All rights reserved.
+    UNIT 1: compiled on Mar  1 2026 at 10:00:00 labeled as SPR09010m
+      (31457280 bytes) from Primary SPR09010m.bin (UFI)
+        SW: Version 09.0.10mT213
+  HW: Stackable ICX7150-48P-POE
+==========================================================================
+  The system uptime is 41 days 3 hours 2 minutes 9 seconds
+  The system started at 09:00:00 GMT+00 Mon Oct 26 2026
+@@@ show running-config
+Current configuration:
+!
+ver 09.0.10mT213
+!
+stack unit 1
+  module 1 icx7150-48p-poe-port-management-module
+!
+hostname ICX7150-48P Router
+enable super-user-password 8 $1$S3CR3Tab$cd
+username admin password 8 $1$S3CR3Txy$zw
+aaa authentication login default radius local
+radius-server host 10.0.0.9 auth-port 1812 acct-port 1813 default key 2 $S3CR3TSl5k
+snmp-server community 2 $S3CR3TbG9u ro
+interface ethernet 1/1/1
+ port-name uplink
+!
+end

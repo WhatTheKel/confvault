@@ -1,0 +1,54 @@
+# ==== show system info ====
+hostname: fw1
+ip-address: 10.0.0.20
+model: PA-3220
+serial: 013201000001
+sw-version: 11.1.4
+
+# ==== show config running ====
+config {
+  mgt-config {
+    users {
+      admin {
+        phash <removed>;
+        permissions {
+          role-based {
+            superuser yes;
+          }
+        }
+      }
+    }
+  }
+  shared {
+    server-profile {
+      radius {
+        rad1 {
+          server {
+            r1 {
+              secret <removed>;
+              ip-address 10.0.0.9;
+            }
+          }
+        }
+      }
+    }
+  }
+  devices {
+    localhost.localdomain {
+      deviceconfig {
+        system {
+          hostname fw1;
+          snmp-setting {
+            access-setting {
+              version {
+                v2c {
+                  snmp-community-string <removed>;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

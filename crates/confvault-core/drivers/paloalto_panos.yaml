@@ -16,9 +16,9 @@ commands:
   - cmd: show config running
 secrets:
   # Brace format: "phash $5$...;" and "key -AQ==...;" (not containers: "key {").
-  - pattern: '^(\s*(?:phash|password|secret|key|private-key|passphrase|community|community-string|authpwd|privpwd|auth-password|priv-password|bind-password|api-key|shared-secret)) (?:"[^"]*"|[^\s{;]+)(;?)$'
+  - pattern: '^(\s*(?:phash|password|secret|key|private-key|passphrase|community|community-string|snmp-community-string|authpwd|privpwd|auth-password|priv-password|bind-password|api-key|shared-secret)) (?:"[^"]*"|[^\s{;]+)(;?)$'
     replace: '$1 <removed>$2'
   # Set format, if the CLI is switched to it.
-  - pattern: '^(set .*\b(?:phash|password|secret|key|private-key|passphrase|community|community-string|authpwd|privpwd|bind-password|api-key)) (?:"[^"]*"|\S+)$'
+  - pattern: '^(set .*\b(?:phash|password|secret|key|private-key|passphrase|community|community-string|snmp-community-string|authpwd|privpwd|bind-password|api-key)) (?:"[^"]*"|\S+)$'
     replace: '$1 <removed>'
 exit: exit

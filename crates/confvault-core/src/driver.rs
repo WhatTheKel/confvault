@@ -1113,6 +1113,16 @@ mod tests {
                 "        set psksecret ENC <removed>",
             ),
             (
+                "paloalto_panos",
+                "                  snmp-community-string Pub1;",
+                "                  snmp-community-string <removed>;",
+            ),
+            (
+                "paloalto_panos",
+                "set deviceconfig system snmp-setting access-setting version v2c snmp-community-string Pub1",
+                "set deviceconfig system snmp-setting access-setting version v2c snmp-community-string <removed>",
+            ),
+            (
                 "dell_os10",
                 "username admin password $6$q9QBeYjZ$jfxzVq role sysadmin priv-lvl 15",
                 "username admin password <removed> role sysadmin priv-lvl 15",
