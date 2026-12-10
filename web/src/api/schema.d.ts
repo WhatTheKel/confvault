@@ -298,6 +298,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/compliance/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compliance rules, with how many devices pass and fail each.
+         * @description Permission: `configs:read`; counts cover only groups where it is granted.
+         */
+        get: operations["list_rules"];
+        put?: never;
+        /**
+         * Add a rule. Workers check every device against it within a few minutes.
+         * @description Permission: `settings:write`.
+         */
+        post: operations["create_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One rule.
+         * @description Permission: `configs:read`.
+         */
+        get: operations["get_rule"];
+        /**
+         * Replace a rule. Its results start over.
+         * @description Permission: `settings:write`.
+         */
+        put: operations["update_rule"];
+        post?: never;
+        /**
+         * Delete a rule and its results.
+         * @description Permission: `settings:write`.
+         */
+        delete: operations["delete_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/rules/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A rule's results, failing devices first, with the line found.
+         * @description Permission: `configs:read`; only devices in groups where it is granted.
+         */
+        get: operations["rule_results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connection": {
         parameters: {
             query?: never;
@@ -454,6 +526,26 @@ export interface paths {
          * @description Permission: `devices:backup` in the device's group.
          */
         post: operations["trigger_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/devices/{hostname}/compliance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A device's results, failing rules first.
+         * @description Permission: `configs:read` in the device's group.
+         */
+        get: operations["device_results"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1461,7 +1553,7 @@ export interface components {
             enabled: boolean;
             /**
              * @description `config_changed`, `backup_failed`, `backup_recovered`,
-             *     `secret_unmasked`.
+             *     `secret_unmasked`, `compliance_failed`.
              */
             events: string[];
             /**
@@ -1515,6 +1607,61 @@ export interface components {
         };
         /** @enum {string} */
         ChannelKind: "email" | "slack" | "teams" | "webhook";
+        /** @description A device's result for one rule. */
+        ComplianceResult: {
+            device_group: string;
+            hostname: string;
+            line?: string | null;
+            /**
+             * Format: int32
+             * @description The first matching line, if any (for a failing "must not contain"
+             *     rule, the offending line), and its number.
+             */
+            line_no?: number | null;
+            passed: boolean;
+            /** Format: int64 */
+            rule_id: number;
+            rule_name: string;
+            /**
+             * Format: int32
+             * @description The version checked.
+             */
+            seq: number;
+            /**
+             * Format: date-time
+             * @description Since when it has been passing or failing.
+             */
+            since: string;
+        };
+        /** @description A rule, with how many devices it is checked on now. */
+        ComplianceRule: {
+            description: string;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Devices failing it (in the caller's groups).
+             */
+            failing: number;
+            /** @description `null` = every group. */
+            groups?: string[] | null;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RuleKind"];
+            name: string;
+            /**
+             * Format: int64
+             * @description Devices passing it (in the caller's groups).
+             */
+            passing: number;
+            /**
+             * @description A regular expression, matched against each line (`^` and `$` are
+             *     line ends; add `(?i)` to ignore case).
+             */
+            pattern: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by?: string | null;
+        };
         /** @description A stored change (a version after a device's first) and its review. */
         ConfigChange: {
             /** Format: date-time */
@@ -1940,6 +2087,12 @@ export interface components {
             /** @description Devices failing now, most recent first. */
             failures: components["schemas"]["RecentFailure"][];
             groups: components["schemas"]["GroupCount"][];
+            /**
+             * Format: int64
+             * @description Devices failing a compliance rule, in groups whose configs the
+             *     caller can read.
+             */
+            noncompliant_devices: number;
             /** @description Latest config changes (first version of a device excluded). */
             recent_changes: components["schemas"]["RecentChange"][];
             /**
@@ -2071,6 +2224,24 @@ export interface components {
             device_groups?: string[];
             name: string;
             permissions: string[];
+        };
+        RuleInput: {
+            description?: string;
+            enabled?: boolean;
+            groups?: string[] | null;
+            kind: components["schemas"]["RuleKind"];
+            name: string;
+            pattern: string;
+        };
+        /** @enum {string} */
+        RuleKind: "must_contain" | "must_not_contain";
+        RuleList: {
+            /**
+             * Format: int64
+             * @description Devices failing at least one rule, in the caller's groups.
+             */
+            noncompliant_devices: number;
+            rules: components["schemas"]["ComplianceRule"][];
         };
         /** @description The last time the secret rules were re-applied to stored history. */
         ScrubReport: {
@@ -2831,6 +3002,203 @@ export interface operations {
             };
         };
     };
+    list_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleList"];
+                };
+            };
+        };
+    };
+    create_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceRule"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceRule"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceRule"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rule_results: {
+        parameters: {
+            query?: {
+                /** @description `true`: only failing devices. */
+                failing?: boolean;
+                /** @description At most this many (1 to 1000, default 200). */
+                limit?: number | null;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceResult"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     connection: {
         parameters: {
             query?: never;
@@ -3151,6 +3519,35 @@ export interface operations {
             };
             /** @description The device is paused */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    device_results: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hostname: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceResult"][];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

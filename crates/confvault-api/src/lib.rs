@@ -14,6 +14,7 @@ mod oidc;
 mod routes_admin;
 mod routes_auth;
 mod routes_changes;
+mod routes_compliance;
 mod routes_devices;
 mod routes_drivers;
 mod routes_git;
@@ -142,6 +143,7 @@ impl AppState {
         (name = "drivers", description = "Device drivers: built-in, from files, or saved here"),
         (name = "settings", description = "Retention, Git export, passwords in backups and device group limits"),
         (name = "notifications", description = "Alerts by email, Slack, Teams or webhook"),
+        (name = "compliance", description = "Rules a configuration must or must not match, and results"),
         (name = "system", description = "Health and audit log"),
     )
 )]
@@ -182,6 +184,7 @@ fn api_parts() -> (Router<AppState>, utoipa::openapi::OpenApi) {
         .merge(routes_drivers::router())
         .merge(routes_settings::router())
         .merge(routes_changes::router())
+        .merge(routes_compliance::router())
         .merge(routes_secrets::router())
         .merge(routes_git::router())
         .merge(routes_notify::router())

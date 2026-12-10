@@ -666,6 +666,279 @@
         }
       }
     },
+    "/compliance/rules": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Compliance rules, with how many devices pass and fail each.",
+        "description": "Permission: `configs:read`; counts cover only groups where it is granted.",
+        "operationId": "list_rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Add a rule. Workers check every device against it within a few minutes.",
+        "description": "Permission: `settings:write`.",
+        "operationId": "create_rule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/compliance/rules/{id}": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "One rule.",
+        "description": "Permission: `configs:read`.",
+        "operationId": "get_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceRule"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Replace a rule. Its results start over.",
+        "description": "Permission: `settings:write`.",
+        "operationId": "update_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Delete a rule and its results.",
+        "description": "Permission: `settings:write`.",
+        "operationId": "delete_rule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/compliance/rules/{id}/results": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "A rule's results, failing devices first, with the line found.",
+        "description": "Permission: `configs:read`; only devices in groups where it is granted.",
+        "operationId": "rule_results",
+        "parameters": [
+          {
+            "name": "failing",
+            "in": "query",
+            "description": "`true`: only failing devices.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many (1 to 1000, default 200).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComplianceResult"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/connection": {
       "get": {
         "tags": [
@@ -1116,6 +1389,49 @@
           },
           "409": {
             "description": "The device is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/devices/{hostname}/compliance": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "A device's results, failing rules first.",
+        "description": "Permission: `configs:read` in the device's group.",
+        "operationId": "device_results",
+        "parameters": [
+          {
+            "name": "hostname",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ComplianceResult"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3618,7 +3934,7 @@
             "items": {
               "type": "string"
             },
-            "description": "`config_changed`, `backup_failed`, `backup_recovered`,\n`secret_unmasked`."
+            "description": "`config_changed`, `backup_failed`, `backup_recovered`,\n`secret_unmasked`, `compliance_failed`."
           },
           "failures_before_alert": {
             "type": "integer",
@@ -3789,6 +4105,128 @@
           "teams",
           "webhook"
         ]
+      },
+      "ComplianceResult": {
+        "type": "object",
+        "description": "A device's result for one rule.",
+        "required": [
+          "hostname",
+          "device_group",
+          "rule_id",
+          "rule_name",
+          "passed",
+          "seq",
+          "since"
+        ],
+        "properties": {
+          "device_group": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "line": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The first matching line, if any (for a failing \"must not contain\"\nrule, the offending line), and its number."
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "rule_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version checked."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when it has been passing or failing."
+          }
+        }
+      },
+      "ComplianceRule": {
+        "type": "object",
+        "description": "A rule, with how many devices it is checked on now.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "kind",
+          "pattern",
+          "enabled",
+          "updated_at",
+          "failing",
+          "passing"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices failing it (in the caller's groups)."
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`null` = every group."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices passing it (in the caller's groups)."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "A regular expression, matched against each line (`^` and `$` are\nline ends; add `(?i)` to ignore case)."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ConfigChange": {
         "type": "object",
@@ -4985,6 +5423,7 @@
           "groups",
           "recent_changes",
           "unreviewed_changes",
+          "noncompliant_devices",
           "failures"
         ],
         "properties": {
@@ -5003,6 +5442,11 @@
             "items": {
               "$ref": "#/components/schemas/GroupCount"
             }
+          },
+          "noncompliant_devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices failing a compliance rule, in groups whose configs the\ncaller can read."
           },
           "recent_changes": {
             "type": "array",
@@ -5365,6 +5809,68 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        }
+      },
+      "RuleInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "pattern"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RuleKind": {
+        "type": "string",
+        "enum": [
+          "must_contain",
+          "must_not_contain"
+        ]
+      },
+      "RuleList": {
+        "type": "object",
+        "required": [
+          "rules",
+          "noncompliant_devices"
+        ],
+        "properties": {
+          "noncompliant_devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Devices failing at least one rule, in the caller's groups."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplianceRule"
             }
           }
         }
@@ -6267,6 +6773,10 @@
     {
       "name": "notifications",
       "description": "Alerts by email, Slack, Teams or webhook"
+    },
+    {
+      "name": "compliance",
+      "description": "Rules a configuration must or must not match, and results"
     },
     {
       "name": "system",

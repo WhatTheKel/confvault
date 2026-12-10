@@ -315,17 +315,25 @@ impl Digest<'_> {
         let plural =
             |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
         let mut parts = Vec::new();
-        let (f, r, c, x) = (
+        let (f, r, c, x, k) = (
             self.count("backup_failed"),
             self.count("backup_recovered"),
             self.count("config_changed"),
             self.count("secret_unmasked"),
+            self.count("compliance_failed"),
         );
         if x > 0 {
             parts.push(plural(
                 x,
                 "possible unmasked secret",
                 "possible unmasked secrets",
+            ));
+        }
+        if k > 0 {
+            parts.push(plural(
+                k,
+                "compliance rule broken",
+                "compliance rules broken",
             ));
         }
         if f > 0 {
@@ -340,13 +348,15 @@ impl Digest<'_> {
         format!("Confvault: {}", parts.join(", "))
     }
 
-    /// Events in display order: secrets, failures, recoveries, changes.
+    /// Events in display order: secrets, compliance, failures, recoveries,
+    /// changes.
     fn ordered(&self) -> Vec<&NotificationEvent> {
         let rank = |k: &str| match k {
             "secret_unmasked" => 0,
-            "backup_failed" => 1,
-            "backup_recovered" => 2,
-            _ => 3,
+            "compliance_failed" => 1,
+            "backup_failed" => 2,
+            "backup_recovered" => 3,
+            _ => 4,
         };
         let mut v = self.events.clone();
         v.sort_by_key(|e| (rank(&e.kind), e.id));
@@ -412,6 +422,10 @@ impl Line {
             "secret_unmasked" => Line {
                 label: "SECRET?",
                 text: e.error.clone().unwrap_or_default(),
+            },
+            "compliance_failed" => Line {
+                label: "COMPLIANCE",
+                text: e.error.as_deref().unwrap_or("").chars().take(300).collect(),
             },
             "backup_recovered" => Line {
                 label: "RECOVERED",

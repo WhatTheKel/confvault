@@ -18,6 +18,7 @@ when. Passwords are hidden before anything is stored.
 - **Full history with diffs.** Every change is kept, and you can compare any two versions.
 - **Backups on change:** devices that report a configuration change in syslog are backed up soon after, instead of at their next scheduled time.
 - **Keep your old history:** import an existing Git repository of configs as each device's history.
+- **Compliance rules:** patterns each configuration must or must not contain, per device group, with the offending line and alerts when a device starts failing.
 - **Change review:** mark changes reviewed with a note, and plan change windows so expected changes need no review and send no alert.
 - **Search across all configs:** find every device that contains some text or matches a regular expression.
 - **Passwords hidden by default,** with warnings when something looks like it slipped through.

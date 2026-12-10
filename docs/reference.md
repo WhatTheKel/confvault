@@ -19,6 +19,7 @@ development. For a short introduction, see the [README](../README.md).
 - [Git export](#git-export)
 - [Notifications](#notifications)
 - [Reviewing changes](#reviewing-changes)
+- [Compliance rules](#compliance-rules)
 - [Monitoring (Prometheus)](#monitoring-prometheus)
 - [Syslog triggers](#syslog-triggers)
 - [Post-quantum cryptography](#post-quantum-cryptography)
@@ -231,6 +232,7 @@ there is nothing else to deploy. It covers:
   - Search and filters, scaling to tens of thousands of devices.
   - Add, edit and CSV import, including the jump host to reach a device through.
   - Back up now, pause or resume, and forget a host key.
+- **Compliance:** rules, how many devices pass and fail each, and the line that breaks a rule on each failing device.
 - **Changes:** configuration changes still to review, marking them reviewed (with a note), and change windows.
 - **Search configs:** find which devices contain some text, or match a regular expression, in their newest configuration, with the matching lines. Each line opens in the full configuration.
 - **Device history:** every stored version, a configuration viewer with search, copy and download, and a diff between any two versions.
@@ -304,7 +306,7 @@ from these permissions and optionally limit them to device groups:
 | `drivers:read` | List and view drivers | no |
 | `drivers:write` | Create, customize, revert and test drivers (admin role only by default) | no |
 | `users:manage` | Users, roles, SSO mappings, all API keys | no |
-| `settings:write` | Change the retention policy, prune now, set group concurrency limits, configure Git export and notification channels (admin role only by default) | no |
+| `settings:write` | Change the retention policy, prune now, set group concurrency limits, configure Git export, notification channels, syslog triggers and compliance rules (admin role only by default) | no |
 | `audit:read` | Read the audit log | no |
 | `metrics:read` | Scrape `GET /metrics` (admin role only by default) | no |
 
@@ -541,6 +543,9 @@ Add channels under **Settings > Notifications**. Each channel chooses:
   - **Configuration changed:** each new version, with a link to its diff.
     A device's first backup is not a change, and changes in a
     [change window](#reviewing-changes) send nothing.
+  - **Compliance rule broken:** when a device that passed a
+    [compliance rule](#compliance-rules) starts failing it, with the rule
+    and the line.
 - **Device groups:** all, or a list (for example a channel per region).
 - **Destination:**
 
@@ -607,6 +612,35 @@ for every group needs `changes:review` in every group.
 
 On upgrade, all history already stored is marked reviewed, so nothing old
 is left to review. History imported from Git is marked reviewed too.
+
+## Compliance rules
+
+A rule is a regular expression that each device's newest configuration
+must contain (`must_contain`), or must not contain (`must_not_contain`),
+for example "must not contain `^ip http server`" or "must contain
+`^aaa new-model$`" for the `core` group. Patterns are checked line by line:
+`^` and `$` are the start and end of a line, and `(?i)` at the start
+ignores case.
+
+- Add rules on the **Compliance** page or with `POST /compliance/rules`
+  (`settings:write`; at most 500). A rule can apply to some device groups
+  only, and can be switched off.
+- Workers check a device after each new version, after a rule changes and
+  after the device moves to another group, within about a minute. One
+  worker at a time does it. Retired devices are not checked.
+- Results keep the first matching line and its number, so a failing device
+  shows the line to fix. Editing a rule starts its results over.
+- `GET /compliance/rules` gives each rule's passing and failing counts;
+  `GET /compliance/rules/{id}/results?failing=true` and
+  `GET /devices/{hostname}/compliance` give the results (`configs:read`,
+  only the caller's groups). The overview shows how many devices fail a
+  rule.
+- The **Compliance rule broken** notification is sent when a device that
+  passed a rule starts failing it. A new or edited rule does not alert on
+  devices that already fail it: they are listed on the Compliance page.
+
+The stored configuration is checked, so passwords hidden in backups cannot
+be matched.
 
 ## Monitoring (Prometheus)
 

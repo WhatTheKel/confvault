@@ -181,6 +181,7 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     ));
     let pruner = tokio::spawn(prune_loop(store.clone()));
     let searcher = tokio::spawn(search_sync_loop(store.clone()));
+    let checker = tokio::spawn(compliance_loop(store.clone()));
     let syslog = match cfg.syslog_listen {
         Some(addr) => {
             let socket = tokio::net::UdpSocket::bind(addr)
@@ -270,6 +271,7 @@ pub async fn run(store: Store, drivers: Arc<LiveDrivers>, cfg: WorkerConfig) -> 
     syncer.abort();
     pruner.abort();
     searcher.abort();
+    checker.abort();
     if let Some(s) = syslog {
         s.abort();
     }
@@ -494,6 +496,20 @@ async fn search_sync_loop(store: Store) {
             Err(e) => tracing::error!("updating config search failed: {e}"),
         }
         tokio::time::sleep(Duration::from_secs(120)).await;
+    }
+}
+
+/// Check devices against the compliance rules: after new versions, rule
+/// changes and group moves. One worker at a time does it.
+async fn compliance_loop(store: Store) {
+    tokio::time::sleep(Duration::from_secs(rand::random_range(5..20))).await;
+    loop {
+        match store.sync_compliance_all().await {
+            Ok(Some(n)) if n > 0 => tracing::info!(devices = n, "compliance checked"),
+            Ok(_) => {}
+            Err(e) => tracing::error!("checking compliance failed: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
     }
 }
 

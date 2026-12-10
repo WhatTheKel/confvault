@@ -34,7 +34,7 @@ import {
 } from "../components/ui";
 import { useCan } from "../lib/auth";
 import { copyText } from "../lib/clipboard";
-import { ago, bytes, datetime, duration, every, num } from "../lib/format";
+import { ago, bytes, datetime, deviceUrl, duration, every, num } from "../lib/format";
 import { StatusBadge } from "./Devices";
 
 type Version = Schemas["Version"];
@@ -238,6 +238,8 @@ export function DeviceDetail() {
           />
         </Panel>
       )}
+
+      {d && can("configs:read", d.device_group) && <DeviceCompliance hostname={hostname} />}
 
       {d && can("configs:read", d.device_group) && (
         <History hostname={hostname} canReview={can("changes:review", d.device_group)} versions={versions.data} loading={versions.isPending} error={versions.error} params={params} setParams={setParams} />
@@ -667,5 +669,55 @@ function Review({ hostname, canReview, version }: { hostname: string; canReview:
     <Button size="sm" className="ml-auto" loading={busy} onClick={review}>
       <Check size={14} /> Mark reviewed
     </Button>
+  );
+}
+
+/** Compliance rules this device fails, or a line saying it passes them. */
+function DeviceCompliance({ hostname }: { hostname: string }) {
+  const results = useQuery({
+    queryKey: ["device-compliance", hostname],
+    queryFn: () => call(api.GET("/devices/{hostname}/compliance", { params: { path: { hostname } } })),
+  });
+  const all = results.data ?? [];
+  if (all.length === 0) return null;
+  const failing = all.filter((r) => !r.passed);
+  if (failing.length === 0) {
+    return (
+      <p className="mb-5 text-[12.5px] text-muted">
+        Passes all {all.length} compliance rule{all.length === 1 ? "" : "s"} that apply to it.{" "}
+        <Link to="/compliance" className="text-accent hover:underline">
+          Rules
+        </Link>
+      </p>
+    );
+  }
+  return (
+    <Panel className="mb-5 border-bad/30">
+      <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
+        <span className="text-[13px] font-semibold text-bad">
+          Fails {failing.length} of {all.length} compliance rule{all.length === 1 ? "" : "s"}
+        </span>
+        <Link to="/compliance" className="text-[12.5px] text-muted hover:text-fg">
+          Rules
+        </Link>
+      </div>
+      <ul className="divide-y divide-line">
+        {failing.map((r) => (
+          <li key={r.rule_id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2">
+            <span className="font-medium">{r.rule_name}</span>
+            {r.line != null ? (
+              <Link to={deviceUrl(hostname, `?v=${r.seq}&line=${r.line_no}`)} className="min-w-0 truncate hover:underline">
+                <Mono className="text-muted">
+                  line {r.line_no}: {r.line}
+                </Mono>
+              </Link>
+            ) : (
+              <span className="text-[12.5px] text-muted">no matching line</span>
+            )}
+            <span className="ml-auto text-[12px] text-muted">since {ago(r.since)}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

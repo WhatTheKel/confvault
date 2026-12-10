@@ -92,7 +92,7 @@ pub const PERMISSIONS: &[PermissionInfo] = &[
     },
     PermissionInfo {
         name: "settings:write",
-        description: "Change system settings: the retention policy (and prune now), device-group concurrency limits, Git export and notification channels",
+        description: "Change system settings: the retention policy (and prune now), device-group concurrency limits, Git export, notification channels, syslog triggers and compliance rules",
         group_scoped: false,
     },
     PermissionInfo {

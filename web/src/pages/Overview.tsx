@@ -202,6 +202,21 @@ export function Overview() {
         )}
       </Panel>
 
+      {o && o.noncompliant_devices > 0 && (
+        <Link
+          to="/compliance"
+          className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-bad/30 bg-bad-soft px-4 py-3 transition-colors hover:border-bad/60"
+        >
+          <span>
+            <span className="font-medium text-bad">
+              {num(o.noncompliant_devices)} device{o.noncompliant_devices === 1 ? "" : "s"} failing a compliance rule.
+            </span>{" "}
+            <span className="text-muted">See which rules and the lines that break them.</span>
+          </span>
+          <ArrowRight size={15} className="shrink-0 text-bad" />
+        </Link>
+      )}
+
       {o && o.counts.secret_warnings > 0 && (
         <Link
           to="/devices?status=secrets"

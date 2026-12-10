@@ -39,13 +39,11 @@ async fn overview(
         .overview(p.groups_for("devices:read").as_deref())
         .await?;
     // Counted like the changes list: in groups whose configs the caller reads.
-    o.unreviewed_changes = if p.has("configs:read") {
-        s.store
-            .unreviewed_count(p.groups_for("configs:read").as_deref())
-            .await?
-    } else {
-        0
-    };
+    if p.has("configs:read") {
+        let groups = p.groups_for("configs:read");
+        o.unreviewed_changes = s.store.unreviewed_count(groups.as_deref()).await?;
+        o.noncompliant_devices = s.store.noncompliant_devices(groups.as_deref()).await?;
+    }
     Ok(Json(o))
 }
 

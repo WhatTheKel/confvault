@@ -2571,3 +2571,268 @@ async fn reviewing_changes() {
         .await;
     assert_eq!(v.as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn compliance_rules_and_results() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    let device = |h: &'static str, g: &'static str| NewDevice {
+        hostname: h.into(),
+        host: h.into(),
+        port: None,
+        transport: "ssh".into(),
+        driver: "cisco_ios".into(),
+        device_group: g.into(),
+        credential: None,
+        source: "local".into(),
+    };
+    for (h, g) in [("c1", "core"), ("b1", "branch")] {
+        t.store.upsert_device(&device(h, g)).await.unwrap();
+    }
+    for j in t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap()
+    {
+        t.store
+            .finish_failure(
+                j.device.id,
+                "w",
+                "x",
+                Duration::ZERO,
+                chrono::Utc::now() + chrono::Duration::hours(1),
+            )
+            .await
+            .unwrap();
+    }
+    let save = |host: &'static str, text: &'static str| {
+        let store = t.store.clone();
+        async move {
+            store.trigger(host).await.unwrap();
+            let job = store
+                .claim_due("w", 10, Duration::from_secs(60))
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|j| j.device.hostname == host)
+                .unwrap();
+            store
+                .finish_success(
+                    job.device.id,
+                    "w",
+                    text,
+                    None,
+                    Duration::ZERO,
+                    chrono::Utc::now() + chrono::Duration::hours(1),
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+    };
+    save("c1", "hostname c1\nip http server\n").await;
+    save("b1", "hostname b1\naaa new-model\n").await;
+
+    let rule = |name: &str, kind: &str, pattern: &str, groups: serde_json::Value| json!({"name": name, "kind": kind, "pattern": pattern, "groups": groups});
+    let (st, http, _) = t
+        .call(
+            "POST",
+            "/compliance/rules",
+            Auth::Cookie(&admin),
+            Some(rule(
+                "No HTTP server",
+                "must_not_contain",
+                "^ip http server",
+                json!(null),
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{http}");
+    let (st, aaa, _) = t
+        .call(
+            "POST",
+            "/compliance/rules",
+            Auth::Cookie(&admin),
+            Some(rule(
+                "AAA",
+                "must_contain",
+                "^aaa new-model$",
+                json!(["core"]),
+            )),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    for (body, want) in [
+        (
+            rule("Bad", "must_contain", "(", json!(null)),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            rule("AAA", "must_contain", "x", json!(null)),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let (st, v, _) = t
+            .call(
+                "POST",
+                "/compliance/rules",
+                Auth::Cookie(&admin),
+                Some(body),
+            )
+            .await;
+        assert_eq!(st, want, "{v}");
+    }
+    let (st, _, _) = t
+        .call(
+            "PUT",
+            "/compliance/rules/999999",
+            Auth::Cookie(&admin),
+            Some(rule("Nope", "must_contain", "x", json!(null))),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    assert_eq!(t.store.sync_compliance().await.unwrap(), 2);
+    // Nothing changed: nothing to check.
+    assert_eq!(t.store.sync_compliance().await.unwrap(), 0);
+    let (_, v, _) = t
+        .call("GET", "/compliance/rules", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v["noncompliant_devices"], 1);
+    let counts: Vec<_> = v["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["name"].as_str().unwrap().to_string(),
+                r["failing"].as_i64().unwrap(),
+                r["passing"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        counts,
+        [("AAA".into(), 1, 0), ("No HTTP server".into(), 1, 1)]
+    );
+    let (_, v, _) = t
+        .call("GET", "/devices/c1/compliance", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v.as_array().unwrap().len(), 2);
+    assert!(v.as_array().unwrap().iter().all(|r| r["passed"] == false));
+    let http_id = http["id"].as_i64().unwrap();
+    let (_, v, _) = t
+        .call(
+            "GET",
+            &format!("/compliance/rules/{http_id}/results?failing=true"),
+            Auth::Cookie(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(v[0]["hostname"], "c1");
+    assert_eq!(v[0]["line"], "ip http server");
+    assert_eq!(v[0]["line_no"], 2);
+    let (_, o, _) = t.call("GET", "/overview", Auth::Cookie(&admin), None).await;
+    assert_eq!(o["noncompliant_devices"], 1);
+
+    // Alerts only when a passing device starts failing.
+    sqlx::query("INSERT INTO notification_channels (name, kind, events) VALUES ('t', 'webhook', '{compliance_failed}')")
+        .execute(t.store.pool())
+        .await
+        .unwrap();
+    let events = || async {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT hostname, error FROM notification_events WHERE kind = 'compliance_failed' ORDER BY id")
+            .fetch_all(t.store.pool())
+            .await
+            .unwrap()
+    };
+    save("b1", "hostname b1\naaa new-model\nip http server\n").await;
+    save("c1", "hostname c1\nip http server\nip http secure-server\n").await;
+    assert_eq!(t.store.sync_compliance().await.unwrap(), 2);
+    assert_eq!(
+        events().await,
+        [("b1".into(), Some("No HTTP server: ip http server".into()))]
+    );
+
+    // Moving b1 to core brings the AAA rule; it passes.
+    t.store.upsert_device(&device("b1", "core")).await.unwrap();
+    assert_eq!(t.store.sync_compliance().await.unwrap(), 1);
+    let (_, v, _) = t
+        .call("GET", "/devices/b1/compliance", Auth::Cookie(&admin), None)
+        .await;
+    let r: Vec<_> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["rule_name"].as_str().unwrap(),
+                r["passed"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(r, [("No HTTP server", false), ("AAA", true)]);
+
+    // Editing starts over; disabling removes the results.
+    let aaa_id = aaa["id"].as_i64().unwrap();
+    let (st, _, _) = t
+        .call("PUT", &format!("/compliance/rules/{aaa_id}"), Auth::Cookie(&admin),
+            Some(json!({"name": "AAA", "kind": "must_contain", "pattern": "^aaa new-model$", "groups": ["core"], "enabled": false})))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(t.store.sync_compliance().await.unwrap(), 2);
+    let (_, v, _) = t
+        .call("GET", "/devices/b1/compliance", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v.as_array().unwrap().len(), 1);
+
+    // Only admins change rules; group-limited readers see their groups.
+    let (st, _, _) = t
+        .call("POST", "/roles", Auth::Cookie(&admin), Some(json!({
+            "name": "branch-read", "permissions": ["devices:read", "configs:read"], "device_groups": ["branch"]})))
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    t.call(
+        "POST",
+        "/users",
+        Auth::Cookie(&admin),
+        Some(json!({"username": "bob", "password": "bob-password-123", "roles": ["branch-read"]})),
+    )
+    .await;
+    let bob = t.login("bob", "bob-password-123").await;
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/compliance/rules",
+            Auth::Cookie(&bob),
+            Some(rule("X", "must_contain", "x", json!(null))),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    let (_, v, _) = t
+        .call("GET", "/compliance/rules", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(v["noncompliant_devices"], 0);
+    let (st, _, _) = t
+        .call("GET", "/devices/c1/compliance", Auth::Cookie(&bob), None)
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _, _) = t
+        .call(
+            "DELETE",
+            &format!("/compliance/rules/{http_id}"),
+            Auth::Cookie(&admin),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, o, _) = t.call("GET", "/overview", Auth::Cookie(&admin), None).await;
+    assert_eq!(o["noncompliant_devices"], 0);
+}

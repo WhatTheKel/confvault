@@ -55,6 +55,9 @@ pub struct Overview {
     pub recent_changes: Vec<RecentChange>,
     /// Changes still to review, in groups whose configs the caller can read.
     pub unreviewed_changes: i64,
+    /// Devices failing a compliance rule, in groups whose configs the
+    /// caller can read.
+    pub noncompliant_devices: i64,
     /// Devices failing now, most recent first.
     pub failures: Vec<RecentFailure>,
 }
@@ -111,6 +114,7 @@ impl Store {
             groups: groups_list,
             recent_changes,
             unreviewed_changes: 0,
+            noncompliant_devices: 0,
             failures,
         })
     }

@@ -3,6 +3,7 @@
 
 mod audit;
 mod auth;
+mod compliance;
 pub mod crypto;
 mod devices;
 mod drivers;
@@ -23,6 +24,7 @@ mod versions;
 
 pub use audit::{AuditEntry, AuditQuery, AuditRecord};
 pub use auth::{ApiKeyInfo, Credential, LoginUser, Role, SsoGroupMapping, User, UserPatch};
+pub use compliance::{ComplianceResult, ComplianceRule, RuleInput, RuleKind};
 pub use crypto::{Crypto, CryptoError};
 pub use devices::{
     CredentialInfo, Device, DeviceFilter, DeviceLogin, Job, JumpLogin, MAX_LOGINS, NewDevice,
