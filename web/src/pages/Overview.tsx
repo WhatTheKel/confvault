@@ -220,7 +220,20 @@ export function Overview() {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.15fr_1fr]">
         <Panel>
-          <PanelHeader title="Recent configuration changes" />
+          <PanelHeader
+            title="Recent configuration changes"
+            actions={
+              o && o.unreviewed_changes > 0 ? (
+                <Link to="/changes" className="text-[12.5px] font-medium text-accent hover:underline">
+                  {num(o.unreviewed_changes)} to review
+                </Link>
+              ) : (
+                <Link to="/changes" className="text-[12.5px] text-muted hover:text-fg">
+                  All changes
+                </Link>
+              )
+            }
+          />
           {!o ? (
             <ListSkeleton />
           ) : o.recent_changes.length === 0 ? (
@@ -242,6 +255,7 @@ export function Overview() {
                       </Mono>
                       <span className="text-[12px] text-muted">
                         {c.device_group}, version {c.seq}
+                        {!c.reviewed && <span className="text-warn">, to review</span>}
                       </span>
                     </span>
                     <span className="font-mono text-[12px] tabular">

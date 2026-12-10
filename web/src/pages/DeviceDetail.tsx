@@ -2,6 +2,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {
   ArrowClockwise,
   ArrowLeft,
+  Check,
   Copy,
   DotsThree,
   DownloadSimple,
@@ -239,7 +240,7 @@ export function DeviceDetail() {
       )}
 
       {d && can("configs:read", d.device_group) && (
-        <History hostname={hostname} versions={versions.data} loading={versions.isPending} error={versions.error} params={params} setParams={setParams} />
+        <History hostname={hostname} canReview={can("changes:review", d.device_group)} versions={versions.data} loading={versions.isPending} error={versions.error} params={params} setParams={setParams} />
       )}
 
       {d && (
@@ -284,6 +285,7 @@ export function DeviceDetail() {
 
 function History({
   hostname,
+  canReview,
   versions,
   loading,
   error,
@@ -291,6 +293,7 @@ function History({
   setParams,
 }: {
   hostname: string;
+  canReview: boolean;
   versions?: Version[];
   loading: boolean;
   error: unknown;
@@ -353,8 +356,9 @@ function History({
                         <span className="text-[11.5px] text-muted">first</span>
                       )}
                     </span>
-                    <span className="text-[12px] text-muted" title={datetime(v.created_at)}>
+                    <span className="flex items-center justify-between gap-2 text-[12px] text-muted">
                       {datetime(v.created_at)}
+                      {!v.reviewed_at && <Badge tone="warn">To review</Badge>}
                     </span>
                   </button>
                 </li>
@@ -382,6 +386,7 @@ function History({
                 Version {seq}
                 {seq === latest && " (latest)"}
               </span>
+              <Review hostname={hostname} canReview={canReview} version={versions?.find((v) => v.seq === seq)} />
             </div>
             {view === "config" ? (
               <ConfigView
@@ -628,4 +633,39 @@ function keyLabel(k: string): string {
   if (k.startsWith("tls-sha256:")) return `SHA-256 ...${k.slice(-16)}`;
   const [type, key] = k.split(" ");
   return `${type} ${key?.slice(-16) ?? ""}`;
+}
+
+/** Who reviewed a change, or a button to mark it reviewed. */
+function Review({ hostname, canReview, version }: { hostname: string; canReview: boolean; version?: Version }) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  if (!version || version.seq === 1) return null;
+  if (version.reviewed_at) {
+    return (
+      <span className="ml-auto truncate text-[12px] text-muted" title={version.review_note ?? undefined}>
+        Reviewed{version.reviewed_by ? ` by ${version.reviewed_by}` : ""} {ago(version.reviewed_at)}
+        {version.review_note ? `: ${version.review_note}` : ""}
+      </span>
+    );
+  }
+  if (!canReview) return <Badge tone="warn" className="ml-auto">To review</Badge>;
+  const review = async () => {
+    setBusy(true);
+    try {
+      await call(api.POST("/changes/review", { body: { changes: [{ hostname, seq: version.seq }] } }));
+      toast.success(`Version ${version.seq} marked reviewed`);
+      qc.invalidateQueries({ queryKey: ["versions", hostname] });
+      qc.invalidateQueries({ queryKey: ["changes"] });
+      qc.invalidateQueries({ queryKey: ["overview"] });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="sm" className="ml-auto" loading={busy} onClick={review}>
+      <Check size={14} /> Mark reviewed
+    </Button>
+  );
 }

@@ -14,6 +14,7 @@ mod metrics;
 mod notify;
 mod overview;
 mod retention;
+mod reviews;
 mod search;
 mod secrets;
 mod sources;
@@ -40,6 +41,7 @@ pub use notify::{
 };
 pub use overview::{GroupCount, Overview, RecentChange, RecentFailure, StatusCounts};
 pub use retention::{PruneReport, RetentionPolicy};
+pub use reviews::{ChangeFilter, ChangeWindow, ConfigChange, NewChangeWindow, ReviewSelection};
 pub use search::{MatchLine, SearchHit, SearchPage, SearchQuery, Segment};
 pub use secrets::{ScrubReport, SecretPolicy, SecretWarning, warning_summary};
 pub use sources::{Change, Skipped, Source, SourceDevice, SourceInput, SyncReport};

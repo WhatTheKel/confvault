@@ -2325,3 +2325,249 @@ async fn syslog_triggers_backups() {
         .unwrap();
     assert!(next("r1").await > 3000);
 }
+
+#[tokio::test]
+async fn reviewing_changes() {
+    let Some(t) = T::new().await else { return };
+    let admin = t.login("admin", ADMIN_PW).await;
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    for (h, g) in [("c1", "core"), ("b1", "branch"), ("b2", "branch")] {
+        t.store
+            .upsert_device(&NewDevice {
+                hostname: h.into(),
+                host: h.into(),
+                port: None,
+                transport: "ssh".into(),
+                driver: "cisco_ios".into(),
+                device_group: g.into(),
+                credential: None,
+                source: "local".into(),
+            })
+            .await
+            .unwrap();
+    }
+    // Not due until a test saves them.
+    for j in t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap()
+    {
+        t.store
+            .finish_failure(
+                j.device.id,
+                "w",
+                "x",
+                Duration::ZERO,
+                chrono::Utc::now() + chrono::Duration::hours(1),
+            )
+            .await
+            .unwrap();
+    }
+    let save = |host: &'static str, text: String| {
+        let store = t.store.clone();
+        async move {
+            store.trigger(host).await.unwrap();
+            let job = store
+                .claim_due("w", 10, Duration::from_secs(60))
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|j| j.device.hostname == host)
+                .unwrap();
+            store
+                .finish_success(
+                    job.device.id,
+                    "w",
+                    &text,
+                    None,
+                    Duration::ZERO,
+                    chrono::Utc::now() + chrono::Duration::hours(1),
+                    None,
+                )
+                .await
+                .unwrap();
+        }
+    };
+    let get = |q: &'static str, c: String| {
+        let t = &t;
+        async move {
+            t.call("GET", &format!("/changes{q}"), Auth::Cookie(&c), None)
+                .await
+                .1
+        }
+    };
+    // First backups are not changes.
+    for h in ["c1", "b1", "b2"] {
+        save(h, format!("hostname {h}\n")).await;
+    }
+    let v = get("", admin.clone()).await;
+    assert_eq!(v["changes"].as_array().unwrap().len(), 0, "{v}");
+    assert_eq!(v["unreviewed"], 0);
+    save("c1", "hostname c1\nntp server 1\n".into()).await;
+    save("b1", "hostname b1\nntp server 1\n".into()).await;
+    let v = get("?reviewed=false", admin.clone()).await;
+    assert_eq!(v["unreviewed"], 2);
+    let hosts: Vec<_> = v["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["hostname"].as_str().unwrap())
+        .collect();
+    assert_eq!(hosts, ["b1", "c1"]);
+    let v = get("?reviewed=true", admin.clone()).await;
+    assert_eq!(v["changes"].as_array().unwrap().len(), 0);
+    let (_, o, _) = t.call("GET", "/overview", Auth::Cookie(&admin), None).await;
+    assert_eq!(o["unreviewed_changes"], 2);
+    assert_eq!(o["recent_changes"][0]["reviewed"], false);
+
+    // Exactly one selector.
+    for body in [json!({}), json!({"hostname": "c1", "all": true})] {
+        let (st, _, _) = t
+            .call("POST", "/changes/review", Auth::Cookie(&admin), Some(body))
+            .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+    let (st, v, _) = t
+        .call(
+            "POST",
+            "/changes/review",
+            Auth::Cookie(&admin),
+            Some(json!({"changes": [{"hostname": "c1", "seq": 2}], "note": "CHG-1"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["reviewed"], 1);
+    let (_, v, _) = t
+        .call("GET", "/devices/c1/versions", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v[0]["reviewed_by"], "admin");
+    assert_eq!(v[0]["review_note"], "CHG-1");
+    // Reviewing again changes nothing.
+    let (_, v, _) = t
+        .call(
+            "POST",
+            "/changes/review",
+            Auth::Cookie(&admin),
+            Some(json!({"hostname": "c1"})),
+        )
+        .await;
+    assert_eq!(v["reviewed"], 0);
+
+    // A reviewer limited to the branch group.
+    let (st, _, _) = t
+        .call("POST", "/roles", Auth::Cookie(&admin), Some(json!({
+            "name": "branch-review", "permissions": ["devices:read", "configs:read", "changes:review"], "device_groups": ["branch"]})))
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    t.call("POST", "/users", Auth::Cookie(&admin),
+        Some(json!({"username": "rita", "password": "rita-password-123", "roles": ["branch-review"]})))
+        .await;
+    let rita = t.login("rita", "rita-password-123").await;
+    save("c1", "hostname c1\nntp server 2\n".into()).await;
+    let v = get("", rita.clone()).await;
+    assert_eq!(v["unreviewed"], 1, "{v}");
+    assert!(
+        v["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["device_group"] == "branch")
+    );
+    // "all" stays inside her groups.
+    let (_, v, _) = t
+        .call(
+            "POST",
+            "/changes/review",
+            Auth::Cookie(&rita),
+            Some(json!({"all": true})),
+        )
+        .await;
+    assert_eq!(v["reviewed"], 1);
+    let v = get("", admin.clone()).await;
+    assert_eq!(v["unreviewed"], 1);
+    assert_eq!(v["changes"][0]["hostname"], "c1");
+    // Windows only in her groups.
+    let now = chrono::Utc::now();
+    let window = |groups: serde_json::Value| {
+        json!({"groups": groups, "starts_at": now - chrono::Duration::minutes(1),
+               "ends_at": now + chrono::Duration::hours(1), "note": "CHG-2 NTP rollout"})
+    };
+    for groups in [json!(null), json!(["core"])] {
+        let (st, _, _) = t
+            .call(
+                "POST",
+                "/change-windows",
+                Auth::Cookie(&rita),
+                Some(window(groups)),
+            )
+            .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+    let (st, w, _) = t
+        .call(
+            "POST",
+            "/change-windows",
+            Auth::Cookie(&rita),
+            Some(window(json!(["branch"]))),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{w}");
+    let (st, _, _) = t
+        .call(
+            "POST",
+            "/change-windows",
+            Auth::Cookie(&admin),
+            Some(
+                json!({"starts_at": now, "ends_at": now - chrono::Duration::hours(1), "note": "x"}),
+            ),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // In the window: reviewed with its note, no change notification.
+    let events = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM notification_events WHERE kind = 'config_changed'",
+        )
+        .fetch_one(t.store.pool())
+        .await
+        .unwrap()
+    };
+    // A channel listening for changes, so they are recorded.
+    sqlx::query("INSERT INTO notification_channels (name, kind, events) VALUES ('t', 'webhook', '{config_changed}')")
+        .execute(t.store.pool())
+        .await
+        .unwrap();
+    let before = events().await;
+    save("b2", "hostname b2\nntp server 2\n".into()).await;
+    assert_eq!(events().await, before);
+    let (_, v, _) = t
+        .call("GET", "/devices/b2/versions", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v[0]["review_note"], "Change window: CHG-2 NTP rollout");
+    assert_eq!(v[0]["reviewed_by"], "rita");
+    // Outside it (another group): still to review, and notified.
+    save("c1", "hostname c1\nntp server 3\n".into()).await;
+    assert_eq!(events().await, before + 1);
+    let v = get("?reviewed=false", admin.clone()).await;
+    assert_eq!(v["unreviewed"], 2);
+
+    let id = w["id"].as_i64().unwrap();
+    let (st, _, _) = t
+        .call(
+            "DELETE",
+            &format!("/change-windows/{id}"),
+            Auth::Cookie(&rita),
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, v, _) = t
+        .call("GET", "/change-windows", Auth::Cookie(&admin), None)
+        .await;
+    assert_eq!(v.as_array().unwrap().len(), 0);
+}

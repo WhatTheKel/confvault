@@ -212,6 +212,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/change-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Change windows: open, planned, and ended in the last 30 days.
+         * @description Permission: `configs:read`.
+         */
+        get: operations["list_windows"];
+        put?: never;
+        /**
+         * Plan a change window: changes saved in it are marked reviewed with its
+         *     note and send no change notification. Leave `groups` out for every group
+         *     and `hostnames` out for every device of those groups.
+         * @description Permission: `changes:review` in every group it covers.
+         */
+        post: operations["create_window"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/change-windows/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a change window. Changes it already marked stay reviewed.
+         * @description Permission: `changes:review` in every group it covers.
+         */
+        delete: operations["delete_window"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configuration changes (versions after a device's first), newest first.
+         * @description Permission: `configs:read`; only changes in groups where it is granted.
+         */
+        get: operations["list_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/changes/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark changes reviewed.
+         * @description Permission: `changes:review`; only changes in groups where it is granted.
+         */
+        post: operations["review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connection": {
         parameters: {
             query?: never;
@@ -1328,9 +1414,44 @@ export interface components {
             change: string;
             hostname: string;
         };
+        ChangeList: {
+            changes: components["schemas"]["ConfigChange"][];
+            /** @description More changes match than were returned. */
+            more: boolean;
+            /**
+             * Format: int64
+             * @description Changes still to review, in every group the caller can read.
+             */
+            unreviewed: number;
+        };
         ChangePassword: {
             current_password: string;
             new_password: string;
+        };
+        ChangeRef: {
+            hostname: string;
+            /** Format: int32 */
+            seq: number;
+        };
+        /**
+         * @description A period in which changes are expected (maintenance), for some groups
+         *     or devices.
+         */
+        ChangeWindow: {
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description `null` = every group. */
+            groups?: string[] | null;
+            /** @description `null` = every device of those groups. */
+            hostnames?: string[] | null;
+            /** Format: int64 */
+            id: number;
+            note: string;
+            /** Format: date-time */
+            starts_at: string;
         };
         /** @description A channel as shown (no secrets). */
         Channel: {
@@ -1394,6 +1515,23 @@ export interface components {
         };
         /** @enum {string} */
         ChannelKind: "email" | "slack" | "teams" | "webhook";
+        /** @description A stored change (a version after a device's first) and its review. */
+        ConfigChange: {
+            /** Format: date-time */
+            created_at: string;
+            device_group: string;
+            hostname: string;
+            /** Format: int32 */
+            lines_added: number;
+            /** Format: int32 */
+            lines_removed: number;
+            review_note?: string | null;
+            /** Format: date-time */
+            reviewed_at?: string | null;
+            reviewed_by?: string | null;
+            /** Format: int32 */
+            seq: number;
+        };
         Connection: {
             /** @description e.g. `X25519MLKEM768` (hybrid post-quantum) or `X25519`. */
             key_exchange?: string | null;
@@ -1772,6 +1910,16 @@ export interface components {
             /** @description Narrow the key to these permissions; omit for everything you can do. */
             permissions?: string[] | null;
         };
+        NewChangeWindow: {
+            /** Format: date-time */
+            ends_at: string;
+            groups?: string[] | null;
+            hostnames?: string[] | null;
+            /** @description Why, e.g. a change ticket. Becomes the review note of its changes. */
+            note: string;
+            /** Format: date-time */
+            starts_at: string;
+        };
         NewDeviceInput: components["schemas"]["DeviceInput"] & {
             hostname: string;
         };
@@ -1794,6 +1942,11 @@ export interface components {
             groups: components["schemas"]["GroupCount"][];
             /** @description Latest config changes (first version of a device excluded). */
             recent_changes: components["schemas"]["RecentChange"][];
+            /**
+             * Format: int64
+             * @description Changes still to review, in groups whose configs the caller can read.
+             */
+            unreviewed_changes: number;
         };
         PermissionDto: {
             description: string;
@@ -1826,6 +1979,7 @@ export interface components {
             lines_added: number;
             /** Format: int32 */
             lines_removed: number;
+            reviewed: boolean;
             /** Format: int32 */
             seq: number;
         };
@@ -1871,6 +2025,26 @@ export interface components {
              *     this many days ago.
              */
             retired_device_days?: number | null;
+        };
+        /** @description Choose exactly one of `changes`, `hostname`, `group` or `all`. */
+        ReviewRequest: {
+            /** @description Every change still to review (in the caller's groups). */
+            all?: boolean;
+            /** @description Particular changes. */
+            changes?: components["schemas"]["ChangeRef"][] | null;
+            /** @description Every change in this group still to review. */
+            group?: string | null;
+            /** @description Every change of this device still to review. */
+            hostname?: string | null;
+            /** @description Why, e.g. a ticket number. */
+            note?: string | null;
+        };
+        ReviewResult: {
+            /**
+             * Format: int64
+             * @description Changes marked reviewed (already reviewed ones are left as they were).
+             */
+            reviewed: number;
         };
         /** @description What the caller may do, as returned by `GET /auth/me`. */
         Rights: {
@@ -2188,6 +2362,13 @@ export interface components {
             lines_added: number;
             /** Format: int32 */
             lines_removed: number;
+            review_note?: string | null;
+            /**
+             * Format: date-time
+             * @description When the change was marked reviewed (`null`: still to review).
+             */
+            reviewed_at?: string | null;
+            reviewed_by?: string | null;
             /** Format: int32 */
             seq: number;
             /** Format: int32 */
@@ -2512,6 +2693,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SsoInfo"];
+                };
+            };
+        };
+    };
+    list_windows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeWindow"][];
+                };
+            };
+        };
+    };
+    create_window: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewChangeWindow"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeWindow"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_window: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_changes: {
+        parameters: {
+            query?: {
+                /** @description Only this device group. */
+                group?: string | null;
+                /** @description `false`: only changes still to review; `true`: only reviewed ones. */
+                reviewed?: boolean | null;
+                /** @description At most this many (1 to 500, default 100). */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeList"];
+                };
+            };
+        };
+    };
+    review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

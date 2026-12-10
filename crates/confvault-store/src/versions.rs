@@ -13,6 +13,10 @@ pub struct Version {
     pub lines_removed: i32,
     pub size: i32,
     pub created_at: DateTime<Utc>,
+    /// When the change was marked reviewed (`null`: still to review).
+    pub reviewed_at: Option<DateTime<Utc>>,
+    pub reviewed_by: Option<String>,
+    pub review_note: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,20 +144,35 @@ impl Store {
         .bind(snapshot.len() as i32)
         .execute(&mut *tx)
         .await?;
+        // A first backup is not a change, and a change in a change window
+        // was expected: neither needs a review.
+        let expected = if seq > 1 {
+            crate::reviews::expected(&mut tx, &hostname, &group).await?
+        } else {
+            None
+        };
+        let reviewed = seq == 1 || expected.is_some();
+        let (reviewed_by, note) = match &expected {
+            Some((note, by)) => (Some(by.as_str()), Some(format!("Change window: {note}"))),
+            None => (None, None),
+        };
         sqlx::query(
-            "INSERT INTO config_versions (device_id, seq, blob_hash, lines_added, lines_removed)
-             VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO config_versions (device_id, seq, blob_hash, lines_added, lines_removed,
+                                          reviewed_at, reviewed_by, review_note)
+             VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END, $7, $8)",
         )
         .bind(device_id)
         .bind(seq)
         .bind(&hash)
         .bind(added)
         .bind(removed)
+        .bind(reviewed)
+        .bind(reviewed_by)
+        .bind(note)
         .execute(&mut *tx)
         .await?;
         crate::search::put(&mut tx, device_id, seq, &hash, snapshot).await?;
-        // A first backup is not a change.
-        if seq > 1 {
+        if !reviewed {
             crate::notify::emit(
                 &mut tx,
                 crate::notify::Emit {
@@ -179,7 +198,8 @@ impl Store {
     pub async fn versions(&self, hostname: &str) -> Result<Vec<Version>> {
         let device = self.device(hostname).await?;
         Ok(sqlx::query_as(
-            "SELECT v.seq, v.lines_added, v.lines_removed, b.size, v.created_at
+            "SELECT v.seq, v.lines_added, v.lines_removed, b.size, v.created_at,
+                    v.reviewed_at, v.reviewed_by, v.review_note
              FROM config_versions v JOIN config_blobs b ON b.hash = v.blob_hash
              WHERE v.device_id = $1 ORDER BY v.seq DESC",
         )

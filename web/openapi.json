@@ -471,6 +471,201 @@
         ]
       }
     },
+    "/change-windows": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Change windows: open, planned, and ended in the last 30 days.",
+        "description": "Permission: `configs:read`.",
+        "operationId": "list_windows",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeWindow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Plan a change window: changes saved in it are marked reviewed with its\nnote and send no change notification. Leave `groups` out for every group\nand `hostnames` out for every device of those groups.",
+        "description": "Permission: `changes:review` in every group it covers.",
+        "operationId": "create_window",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewChangeWindow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeWindow"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/change-windows/{id}": {
+      "delete": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Delete a change window. Changes it already marked stay reviewed.",
+        "description": "Permission: `changes:review` in every group it covers.",
+        "operationId": "delete_window",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/changes": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Configuration changes (versions after a device's first), newest first.",
+        "description": "Permission: `configs:read`; only changes in groups where it is granted.",
+        "operationId": "list_changes",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Only this device group.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "reviewed",
+            "in": "query",
+            "description": "`false`: only changes still to review; `true`: only reviewed ones.",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many (1 to 500, default 100).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/changes/review": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Mark changes reviewed.",
+        "description": "Permission: `changes:review`; only changes in groups where it is granted.",
+        "operationId": "review",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/connection": {
       "get": {
         "tags": [
@@ -3272,6 +3467,31 @@
           }
         }
       },
+      "ChangeList": {
+        "type": "object",
+        "required": [
+          "changes",
+          "more",
+          "unreviewed"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfigChange"
+            }
+          },
+          "more": {
+            "type": "boolean",
+            "description": "More changes match than were returned."
+          },
+          "unreviewed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes still to review, in every group the caller can read."
+          }
+        }
+      },
       "ChangePassword": {
         "type": "object",
         "required": [
@@ -3284,6 +3504,78 @@
           },
           "new_password": {
             "type": "string"
+          }
+        }
+      },
+      "ChangeRef": {
+        "type": "object",
+        "required": [
+          "hostname",
+          "seq"
+        ],
+        "properties": {
+          "hostname": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ChangeWindow": {
+        "type": "object",
+        "description": "A period in which changes are expected (maintenance), for some groups\nor devices.",
+        "required": [
+          "id",
+          "starts_at",
+          "ends_at",
+          "note",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`null` = every group."
+          },
+          "hostnames": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "`null` = every device of those groups."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": "string"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -3497,6 +3789,61 @@
           "teams",
           "webhook"
         ]
+      },
+      "ConfigChange": {
+        "type": "object",
+        "description": "A stored change (a version after a device's first) and its review.",
+        "required": [
+          "hostname",
+          "device_group",
+          "seq",
+          "lines_added",
+          "lines_removed",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "device_group": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "lines_added": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines_removed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "review_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reviewed_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "Connection": {
         "type": "object",
@@ -4540,6 +4887,47 @@
           }
         }
       },
+      "NewChangeWindow": {
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at",
+          "note"
+        ],
+        "properties": {
+          "ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "groups": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "hostnames": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string",
+            "description": "Why, e.g. a change ticket. Becomes the review note of its changes."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewDeviceInput": {
         "allOf": [
           {
@@ -4596,6 +4984,7 @@
           "counts",
           "groups",
           "recent_changes",
+          "unreviewed_changes",
           "failures"
         ],
         "properties": {
@@ -4621,6 +5010,11 @@
               "$ref": "#/components/schemas/RecentChange"
             },
             "description": "Latest config changes (first version of a device excluded)."
+          },
+          "unreviewed_changes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes still to review, in groups whose configs the caller can read."
           }
         }
       },
@@ -4686,7 +5080,8 @@
           "seq",
           "lines_added",
           "lines_removed",
-          "created_at"
+          "created_at",
+          "reviewed"
         ],
         "properties": {
           "created_at": {
@@ -4706,6 +5101,9 @@
           "lines_removed": {
             "type": "integer",
             "format": "int32"
+          },
+          "reviewed": {
+            "type": "boolean"
           },
           "seq": {
             "type": "integer",
@@ -4814,6 +5212,62 @@
           }
         },
         "additionalProperties": false
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "description": "Choose exactly one of `changes`, `hostname`, `group` or `all`.",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "description": "Every change still to review (in the caller's groups)."
+          },
+          "changes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ChangeRef"
+            },
+            "description": "Particular changes."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Every change in this group still to review."
+          },
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Every change of this device still to review."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, e.g. a ticket number."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReviewResult": {
+        "type": "object",
+        "required": [
+          "reviewed"
+        ],
+        "properties": {
+          "reviewed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Changes marked reviewed (already reviewed ones are left as they were).",
+            "minimum": 0
+          }
+        }
       },
       "Rights": {
         "type": "object",
@@ -5696,6 +6150,26 @@
           "lines_removed": {
             "type": "integer",
             "format": "int32"
+          },
+          "review_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the change was marked reviewed (`null`: still to review)."
+          },
+          "reviewed_by": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "seq": {
             "type": "integer",

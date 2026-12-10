@@ -18,6 +18,7 @@ development. For a short introduction, see the [README](../README.md).
 - [Built-in HTTPS](#built-in-https)
 - [Git export](#git-export)
 - [Notifications](#notifications)
+- [Reviewing changes](#reviewing-changes)
 - [Monitoring (Prometheus)](#monitoring-prometheus)
 - [Syslog triggers](#syslog-triggers)
 - [Post-quantum cryptography](#post-quantum-cryptography)
@@ -230,6 +231,7 @@ there is nothing else to deploy. It covers:
   - Search and filters, scaling to tens of thousands of devices.
   - Add, edit and CSV import, including the jump host to reach a device through.
   - Back up now, pause or resume, and forget a host key.
+- **Changes:** configuration changes still to review, marking them reviewed (with a note), and change windows.
 - **Search configs:** find which devices contain some text, or match a regular expression, in their newest configuration, with the matching lines. Each line opens in the full configuration.
 - **Device history:** every stored version, a configuration viewer with search, copy and download, and a diff between any two versions.
 - **Inventory sources:**
@@ -288,7 +290,7 @@ fields, the permission it needs, and a copy-as-curl button. Each endpoint's desc
 **Roles and permissions**
 
 Built-in roles: `admin` (everything), `operator` (devices, backups, configs,
-audit) and `viewer` (read devices and configs). Admins can create custom roles
+change reviews, audit) and `viewer` (read devices and configs). Admins can create custom roles
 from these permissions and optionally limit them to device groups:
 
 | Permission | Allows | Group-limited |
@@ -297,6 +299,7 @@ from these permissions and optionally limit them to device groups:
 | `devices:write` | Add, edit, import, delete devices; reset host keys | yes |
 | `devices:backup` | Trigger backups | yes |
 | `configs:read` | View stored configs and diffs | yes |
+| `changes:review` | Mark configuration changes reviewed; plan and delete change windows | yes |
 | `credentials:read` / `credentials:write` | List / manage credential sets and jump hosts | no |
 | `drivers:read` | List and view drivers | no |
 | `drivers:write` | Create, customize, revert and test drivers (admin role only by default) | no |
@@ -536,7 +539,8 @@ Add channels under **Settings > Notifications**. Each channel chooses:
     a row (N per channel, default 3). It does not repeat on every retry.
   - **Backup recovered:** when a device that was alerted on backs up again.
   - **Configuration changed:** each new version, with a link to its diff.
-    A device's first backup is not a change.
+    A device's first backup is not a change, and changes in a
+    [change window](#reviewing-changes) send nothing.
 - **Device groups:** all, or a list (for example a channel per region).
 - **Destination:**
 
@@ -578,6 +582,31 @@ How delivery works:
 Email was tested against a local SMTP server, and webhooks against a local
 receiver. The Slack and Teams formats follow their documented webhook
 payloads but have not been tested against the real services.
+
+## Reviewing changes
+
+Every configuration change (a version after a device's first) starts as
+**to review**. Someone with `changes:review` marks it reviewed once they
+know who made it and why, optionally with a note such as a ticket number.
+The **Changes** page lists what is still to review, and the overview shows
+how many. Each review is recorded in the audit log.
+
+- `GET /changes?reviewed=false` lists changes (`configs:read`, only the
+  caller's groups) with the number still to review.
+- `POST /changes/review` takes exactly one of `{"changes": [{"hostname",
+  "seq"}]}`, `{"hostname"}`, `{"group"}` or `{"all": true}`, and an
+  optional `note`. Only changes in groups where the caller has
+  `changes:review` are marked.
+
+**Change windows** are for planned work. Plan one before maintenance (start,
+end, a note, and optionally the groups and devices it covers; at most 31
+days). A change saved while it is open is marked reviewed with the note
+"Change window: ..." and sends no change notification. Windows are under
+`GET`/`POST /change-windows` and `DELETE /change-windows/{id}`; a window
+for every group needs `changes:review` in every group.
+
+On upgrade, all history already stored is marked reviewed, so nothing old
+is left to review. History imported from Git is marked reviewed too.
 
 ## Monitoring (Prometheus)
 

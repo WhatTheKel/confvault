@@ -18,6 +18,7 @@ import {
   Bell,
   Broadcast,
   GitBranch,
+  GitDiff,
   SquaresFour,
   Sun,
   UserCircle,
@@ -43,6 +44,7 @@ type Item = { to: string; label: string; icon: Icon; perm: string };
 const INVENTORY: Item[] = [
   { to: "/", label: "Overview", icon: Gauge, perm: "devices:read" },
   { to: "/devices", label: "Devices", icon: HardDrives, perm: "devices:read" },
+  { to: "/changes", label: "Changes", icon: GitDiff, perm: "configs:read" },
   { to: "/search", label: "Search configs", icon: MagnifyingGlass, perm: "configs:read" },
   { to: "/groups", label: "Device groups", icon: SquaresFour, perm: "devices:read" },
   { to: "/sources", label: "Inventory sources", icon: Database, perm: "sources:read" },

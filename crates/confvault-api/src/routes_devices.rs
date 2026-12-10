@@ -34,11 +34,19 @@ async fn overview(
     p: Principal,
 ) -> ApiResult<Json<confvault_store::Overview>> {
     p.require("devices:read")?;
-    Ok(Json(
+    let mut o = s
+        .store
+        .overview(p.groups_for("devices:read").as_deref())
+        .await?;
+    // Counted like the changes list: in groups whose configs the caller reads.
+    o.unreviewed_changes = if p.has("configs:read") {
         s.store
-            .overview(p.groups_for("devices:read").as_deref())
-            .await?,
-    ))
+            .unreviewed_count(p.groups_for("configs:read").as_deref())
+            .await?
+    } else {
+        0
+    };
+    Ok(Json(o))
 }
 
 #[derive(Deserialize, IntoParams)]

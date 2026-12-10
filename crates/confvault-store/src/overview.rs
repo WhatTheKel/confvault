@@ -35,6 +35,7 @@ pub struct RecentChange {
     pub lines_added: i32,
     pub lines_removed: i32,
     pub created_at: DateTime<Utc>,
+    pub reviewed: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema, sqlx::FromRow)]
@@ -52,6 +53,8 @@ pub struct Overview {
     pub groups: Vec<GroupCount>,
     /// Latest config changes (first version of a device excluded).
     pub recent_changes: Vec<RecentChange>,
+    /// Changes still to review, in groups whose configs the caller can read.
+    pub unreviewed_changes: i64,
     /// Devices failing now, most recent first.
     pub failures: Vec<RecentFailure>,
 }
@@ -85,7 +88,8 @@ impl Store {
         .fetch_all(&self.pool)
         .await?;
         let recent_changes: Vec<RecentChange> = sqlx::query_as(
-            "SELECT d.hostname, d.device_group, v.seq, v.lines_added, v.lines_removed, v.created_at
+            "SELECT d.hostname, d.device_group, v.seq, v.lines_added, v.lines_removed, v.created_at,
+                    v.reviewed_at IS NOT NULL AS reviewed
              FROM config_versions v JOIN devices d ON d.id = v.device_id
              WHERE v.seq > 1 AND ($1::text[] IS NULL OR d.device_group = ANY($1))
              ORDER BY v.created_at DESC, v.id DESC LIMIT 12",
@@ -106,6 +110,7 @@ impl Store {
             counts,
             groups: groups_list,
             recent_changes,
+            unreviewed_changes: 0,
             failures,
         })
     }

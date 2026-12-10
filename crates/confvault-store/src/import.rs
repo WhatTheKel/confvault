@@ -60,8 +60,9 @@ impl Store {
             .execute(&mut *tx)
             .await?;
             sqlx::query(
-                "INSERT INTO config_versions (device_id, seq, blob_hash, lines_added, lines_removed, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO config_versions (device_id, seq, blob_hash, lines_added, lines_removed, created_at,
+                                              reviewed_at, review_note)
+                 VALUES ($1, $2, $3, $4, $5, $6, now(), 'Imported from Git')",
             )
             .bind(device_id)
             .bind(seq)

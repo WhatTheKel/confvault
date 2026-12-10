@@ -23,6 +23,7 @@ import { Secrets } from "./pages/Secrets";
 import { ApiDocs } from "./pages/ApiDocs";
 import { Overview } from "./pages/Overview";
 import { Roles } from "./pages/Roles";
+import { Changes } from "./pages/Changes";
 import { Search } from "./pages/Search";
 import { SyslogTriggers } from "./pages/SyslogTriggers";
 import { Sources } from "./pages/Sources";
@@ -93,6 +94,7 @@ export function App() {
           <Route path="drivers" element={<Drivers />} />
           <Route path="drivers/new" element={<DriverEditor />} />
           <Route path="drivers/:name" element={<DriverEditor />} />
+          <Route path="changes" element={<Changes />} />
           <Route path="settings/retention" element={<Retention />} />
           <Route path="settings/syslog" element={<SyslogTriggers />} />
           <Route path="settings/secrets" element={<Secrets />} />

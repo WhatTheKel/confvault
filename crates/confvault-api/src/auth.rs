@@ -86,6 +86,11 @@ pub const PERMISSIONS: &[PermissionInfo] = &[
         group_scoped: false,
     },
     PermissionInfo {
+        name: "changes:review",
+        description: "Mark configuration changes reviewed and plan change windows",
+        group_scoped: true,
+    },
+    PermissionInfo {
         name: "settings:write",
         description: "Change system settings: the retention policy (and prune now), device-group concurrency limits, Git export and notification channels",
         group_scoped: false,

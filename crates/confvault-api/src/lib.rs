@@ -13,6 +13,7 @@ pub mod notify;
 mod oidc;
 mod routes_admin;
 mod routes_auth;
+mod routes_changes;
 mod routes_devices;
 mod routes_drivers;
 mod routes_git;
@@ -180,6 +181,7 @@ fn api_parts() -> (Router<AppState>, utoipa::openapi::OpenApi) {
         .merge(routes_sources::router())
         .merge(routes_drivers::router())
         .merge(routes_settings::router())
+        .merge(routes_changes::router())
         .merge(routes_secrets::router())
         .merge(routes_git::router())
         .merge(routes_notify::router())
