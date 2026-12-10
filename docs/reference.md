@@ -22,6 +22,7 @@ development. For a short introduction, see the [README](../README.md).
 - [Post-quantum cryptography](#post-quantum-cryptography)
 - [Kubernetes (Helm)](#kubernetes-helm)
 - [Upgrading](#upgrading)
+- [Importing history from Git](#importing-history-from-git)
 - [One-off mode in Docker (no database)](#one-off-mode-in-docker-no-database)
 - [Writing a driver](#writing-a-driver)
 - [Known limitations](#known-limitations)
@@ -99,6 +100,7 @@ For backups while running, use `docker compose exec postgres pg_dump -U confvaul
 | `device import FILE.csv` | Add/update devices. Columns: `hostname,host,driver` + optional `transport,port,group,credential,jump_host` |
 | `device list` / `trigger` / `enable` / `disable` / `reset-hostkey` | Inventory and scheduling |
 | `history HOST` / `show HOST [--version N]` / `diff HOST [--from N --to M]` | Config history |
+| `import-git REPO [--branch B] [--dry-run]` | Import a Git repository of configs as device history; see [below](#importing-history-from-git) |
 | `source list` / `source sync NAME [--dry-run]` | Inventory sources (created through the API) |
 | `openapi` | Print the REST API's OpenAPI document |
 | `worker --health-listen ADDR` | Also serve `GET /healthz` for liveness probes and `GET /metrics` for Prometheus (`CONFVAULT_HEALTH_LISTEN`) |
@@ -728,6 +730,43 @@ To apply them on their own first, run `confvault migrate`
 
 Back up the database before upgrading (see [Portable folder](#portable-folder)):
 changes are not undone when you go back to an older version.
+
+## Importing history from Git
+
+When you move from another backup tool that kept configurations in a Git
+repository, you can keep their history:
+
+1. Add the devices first (CSV import, inventory source or GUI), with the
+   hostnames the repository's files are named after.
+2. Before their first backup, import the repository:
+
+   ```sh
+   confvault import-git /path/to/repo --dry-run   # what would be imported
+   confvault import-git /path/to/repo             # or --branch NAME
+   # Docker Compose: put the repository in data/, then
+   docker compose exec api confvault import-git /data/old-configs
+   ```
+
+How it works:
+
+- Each file named after a device's hostname, with or without its last
+  extension (`core1.example.net`, `r1.cfg`) and in any folder, becomes
+  that device's history. Other files are listed and skipped.
+- One version per commit that changed the file, on the branch's
+  first-parent history, with the commit's date. A deleted file ends its
+  history until it is added again. Changes that only differ in trailing
+  spaces count as no change.
+- The device driver's secret rules and the usual cleanup are applied, as
+  for a backup (unless backups keep secrets), because old repositories often
+  hold passwords. The original repository is not changed.
+- Only devices with no stored versions are imported: imported history must
+  come before Confvault's own. A device already backed up is skipped and
+  listed. Each device is imported in one transaction, safe while workers
+  run. Running the import again changes nothing.
+- No notifications are sent. Retention rules apply to imported versions
+  like any others, and Git export exports them.
+- The first backup after the import usually shows a large change, because
+  the other tool laid out its files differently (headers, command order).
 
 ## One-off mode in Docker (no database)
 

@@ -194,6 +194,19 @@ enum Cmd {
     Device(DeviceCmd),
     /// List stored versions of a device.
     History { hostname: String },
+    /// Import the history of a Git repository of configurations: each file
+    /// named after a device's hostname (with or without an extension)
+    /// becomes its history. Only devices without stored versions; run it
+    /// before their first backup.
+    ImportGit {
+        repo: PathBuf,
+        /// Branch or commit to import (default: the checked-out one).
+        #[arg(long)]
+        branch: Option<String>,
+        /// Only report what would be imported.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Print a stored version (latest by default).
     Show {
         hostname: String,
@@ -564,6 +577,64 @@ async fn run() -> Result<()> {
             let live = LiveDrivers::new(drivers);
             confvault_api::refresh_drivers(&store, &live).await?;
             device(&store, &live.current(), c).await
+        }
+        Cmd::ImportGit {
+            repo,
+            branch,
+            dry_run,
+        } => {
+            let s = store(2).await?;
+            let live = LiveDrivers::new(drivers);
+            confvault_api::refresh_drivers(&s, &live).await?;
+            let r = confvault_api::import_git::import(
+                &s,
+                &live.current(),
+                &repo,
+                branch.as_deref(),
+                dry_run,
+            )
+            .await?;
+            let versions: usize = r.imported.values().sum();
+            println!(
+                "{} commits read; {} {} version(s) for {} device(s)",
+                r.commits,
+                if dry_run {
+                    "would import up to"
+                } else {
+                    "imported"
+                },
+                versions,
+                r.imported.len()
+            );
+            for (host, n) in &r.imported {
+                println!("  {host}: {n}");
+            }
+            if !r.has_history.is_empty() {
+                println!(
+                    "skipped {} device(s) that already have versions: {}",
+                    r.has_history.len(),
+                    r.has_history.join(", ")
+                );
+            }
+            if r.unmatched_count > 0 {
+                println!(
+                    "{} file(s) match no device (add the devices first, named like the files): {}{}",
+                    r.unmatched_count,
+                    r.unmatched.join(", "),
+                    if r.unmatched_count > r.unmatched.len() {
+                        ", ..."
+                    } else {
+                        ""
+                    }
+                );
+            }
+            if r.skipped_files > 0 {
+                println!(
+                    "{} file version(s) skipped: not text, or unusual paths",
+                    r.skipped_files
+                );
+            }
+            Ok(())
         }
         Cmd::History { hostname } => {
             let s = store(2).await?;

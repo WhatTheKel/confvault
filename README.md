@@ -16,6 +16,7 @@ when. Passwords are hidden before anything is stored.
 - **Scheduled backups** over SSH, Telnet, SCP, NETCONF or HTTPS APIs, for 23 device types out of the box, directly or through SSH jump hosts.
 - **Fallback logins:** try another credential set when a login is refused, and Telnet when a device has no SSH. What worked is remembered per device.
 - **Full history with diffs.** Every change is kept, and you can compare any two versions.
+- **Keep your old history:** import an existing Git repository of configs as each device's history.
 - **Search across all configs:** find every device that contains some text or matches a regular expression.
 - **Passwords hidden by default,** with warnings when something looks like it slipped through.
 - **Alerts** for failed backups and config changes, by email, Slack, Teams or webhook.

@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod error;
 pub mod gitexport;
+pub mod import_git;
 pub mod metrics;
 pub mod notify;
 mod oidc;

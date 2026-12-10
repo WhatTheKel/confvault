@@ -8,6 +8,7 @@ mod devices;
 mod drivers;
 mod gitexport;
 mod groups;
+mod import;
 mod jump_hosts;
 mod metrics;
 mod notify;
@@ -29,6 +30,7 @@ pub use gitexport::{
     ExportVersion, GitExportConfig, GitExportStatus, GitSecrets, RemoteKind, remote_kind,
 };
 pub use groups::DeviceGroup;
+pub use import::ImportOutcome;
 pub use jump_hosts::JumpHost;
 pub use metrics::GroupMetrics;
 pub use notify::{

@@ -1942,3 +1942,205 @@ async fn credential_fallbacks() {
     let job = t.store.device_with_credentials("r1").await.unwrap();
     assert_eq!(names(&job), ["a"]);
 }
+
+#[tokio::test]
+async fn import_history_from_git() {
+    let Some(t) = T::new().await else { return };
+    let repo = std::env::temp_dir().join(format!("cv-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(repo.join("branch")).unwrap();
+    let git = |args: &[&str], date: &str| {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.net",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let write = |p: &str, text: &str| std::fs::write(repo.join(p), text).unwrap();
+    git(&["init", "-q", "-b", "main"], "2020-01-01T00:00:00Z");
+    write(
+        "branch/r1",
+        "hostname r1\nsnmp-server community S3cretComm RO\n",
+    );
+    write("core1.example.net", "hostname core1\n");
+    write("unknown-sw", "x\n");
+    write(".gitignore", "*.tmp\n");
+    git(&["add", "-A"], "2020-01-01T00:00:00Z");
+    git(&["commit", "-qm", "one"], "2020-01-01T00:00:00Z");
+    write(
+        "branch/r1",
+        "hostname r1\nsnmp-server community S3cretComm RO\nntp server 10.0.0.1\n",
+    );
+    write("r3.cfg", "hostname r3\n");
+    git(&["add", "-A"], "2020-02-01T00:00:00Z");
+    git(&["commit", "-qm", "two"], "2020-02-01T00:00:00Z");
+    // Only trailing spaces: the same once cleaned up.
+    write(
+        "branch/r1",
+        "hostname r1   \nsnmp-server community S3cretComm RO\nntp server 10.0.0.1\n",
+    );
+    std::fs::remove_file(repo.join("core1.example.net")).unwrap();
+    git(&["add", "-A"], "2020-03-01T00:00:00Z");
+    git(&["commit", "-qm", "three"], "2020-03-01T00:00:00Z");
+
+    t.store
+        .upsert_credential("default", "u", "p", None)
+        .await
+        .unwrap();
+    for h in ["r1", "core1.example.net", "r3"] {
+        t.device(h, "default").await;
+    }
+    // r3 was already backed up: it keeps its own history.
+    t.store.trigger("r3").await.unwrap();
+    let job = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    for j in &job {
+        if j.device.hostname == "r3" {
+            t.store
+                .finish_success(
+                    j.device.id,
+                    "w",
+                    "hostname r3 now\n",
+                    None,
+                    Duration::ZERO,
+                    chrono::Utc::now(),
+                    None,
+                )
+                .await
+                .unwrap();
+        } else {
+            t.store
+                .finish_failure(j.device.id, "w", "x", Duration::ZERO, chrono::Utc::now())
+                .await
+                .unwrap();
+        }
+    }
+
+    assert_eq!(
+        t.store.versions("r3").await.unwrap().len(),
+        1,
+        "claimed: {:?}",
+        job.iter()
+            .map(|j| j.device.hostname.clone())
+            .collect::<Vec<_>>()
+    );
+    let drivers = Drivers::builtin().unwrap();
+    let dry = confvault_api::import_git::import(&t.store, &drivers, &repo, None, true)
+        .await
+        .unwrap();
+    assert_eq!(dry.commits, 3);
+    assert!(
+        t.store.versions("r1").await.unwrap().is_empty(),
+        "a dry run stores nothing"
+    );
+
+    // An export run in progress: the import waits for it.
+    let lock = t.store.try_lock_git_export().await.unwrap().unwrap();
+    let (store, dir) = (t.store.clone(), repo.clone());
+    let running = tokio::spawn(async move {
+        let drivers = Drivers::builtin().unwrap();
+        confvault_api::import_git::import(&store, &drivers, &dir, Some("main"), false).await
+    });
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        t.store.versions("r1").await.unwrap().is_empty(),
+        "waits for the export"
+    );
+    drop(lock);
+    let r = running.await.unwrap().unwrap();
+    assert_eq!(
+        r.imported.into_iter().collect::<Vec<_>>(),
+        [("core1.example.net".to_string(), 1), ("r1".to_string(), 2)]
+    );
+    assert_eq!(r.has_history, ["r3"]);
+    assert_eq!(
+        (r.unmatched, r.unmatched_count),
+        (vec!["unknown-sw".to_string()], 1)
+    );
+
+    let v = t.store.versions("r1").await.unwrap();
+    assert_eq!(
+        v.iter()
+            .map(|v| (
+                v.seq,
+                v.created_at.to_rfc3339(),
+                v.lines_added,
+                v.lines_removed
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (2, "2020-02-01T00:00:00+00:00".to_string(), 1, 0),
+            (1, "2020-01-01T00:00:00+00:00".to_string(), 2, 0),
+        ]
+    );
+    let (_, text) = t.store.version_content("r1", Some(1)).await.unwrap();
+    assert!(!text.contains("S3cretComm"), "secrets are hidden: {text}");
+    assert_eq!(t.store.versions("r3").await.unwrap().len(), 1);
+
+    // Search has the newest imported version; a later backup continues.
+    let page = t
+        .store
+        .search_configs(&confvault_store::SearchQuery {
+            text: "ntp server 10.0.0.1".into(),
+            regex: false,
+            allowed_groups: None,
+            group: None,
+            limit: 10,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        page.devices
+            .iter()
+            .map(|h| h.hostname.as_str())
+            .collect::<Vec<_>>(),
+        ["r1"]
+    );
+    t.store.trigger("r1").await.unwrap();
+    let jobs = t
+        .store
+        .claim_due("w", 10, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let j = jobs.iter().find(|j| j.device.hostname == "r1").unwrap();
+    t.store
+        .finish_success(
+            j.device.id,
+            "w",
+            "hostname r1\n",
+            None,
+            Duration::ZERO,
+            chrono::Utc::now(),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(t.store.versions("r1").await.unwrap()[0].seq, 3);
+
+    // Running it again changes nothing.
+    let again = confvault_api::import_git::import(&t.store, &drivers, &repo, None, false)
+        .await
+        .unwrap();
+    assert!(again.imported.is_empty() && again.has_history.len() == 3);
+    let _ = std::fs::remove_dir_all(&repo);
+}
