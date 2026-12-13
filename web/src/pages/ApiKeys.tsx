@@ -1,4 +1,4 @@
-import { Copy, Key, Plus, Warning } from "@phosphor-icons/react";
+import { Certificate, Copy, Key, Plus, Warning } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useState } from "react";
@@ -22,6 +22,7 @@ import {
   Skeleton,
   Table,
   Td,
+  Textarea,
   Th,
 } from "../components/ui";
 import { useCan, useMe } from "../lib/auth";
@@ -106,7 +107,21 @@ export function ApiKeys() {
                     const expired = k.expires_at && new Date(k.expires_at) < new Date();
                     return (
                       <tr key={k.id}>
-                        <Td className="font-medium">{k.name}</Td>
+                        <Td className="font-medium">
+                          <span className="inline-flex items-center gap-2">
+                            {k.name}
+                            {k.client_cert_sha256 && (
+                              <span
+                                title={`Accepted only with the client certificate ${k.client_cert_subject ?? ""}\nSHA-256 ${k.client_cert_sha256}${k.client_cert_not_after ? `\nValid until ${datetime(k.client_cert_not_after)}` : ""}`}
+                              >
+                                <Badge>
+                                  <Certificate size={12} className="mr-1 inline" />
+                                  Certificate
+                                </Badge>
+                              </span>
+                            )}
+                          </span>
+                        </Td>
                         <Td>
                           <Mono className="text-muted">{k.prefix}...</Mono>
                         </Td>
@@ -189,9 +204,12 @@ function CreateKey({ open, onOpenChange, onCreated }: { open: boolean; onOpenCha
   const [days, setDays] = useState("90");
   const [limited, setLimited] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
+  const [bind, setBind] = useState(false);
+  const [pem, setPem] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const mine = me.rights.permissions;
+  const conn = useQuery({ queryKey: ["connection"], queryFn: () => call(api.GET("/connection")), staleTime: Infinity });
 
   return (
     <Dialog
@@ -201,6 +219,8 @@ function CreateKey({ open, onOpenChange, onCreated }: { open: boolean; onOpenCha
           setName("");
           setLimited(false);
           setPicked([]);
+          setBind(false);
+          setPem("");
           setError(null);
         }
         onOpenChange(o);
@@ -225,7 +245,12 @@ function CreateKey({ open, onOpenChange, onCreated }: { open: boolean; onOpenCha
           try {
             const k = await call(
               api.POST("/api-keys", {
-                body: { name, expires_in_days: days ? Number(days) : null, permissions: limited ? picked : null },
+                body: {
+                  name,
+                  expires_in_days: days ? Number(days) : null,
+                  permissions: limited ? picked : null,
+                  client_certificate: bind ? pem : null,
+                },
               }),
             );
             qc.invalidateQueries({ queryKey: ["api-keys"] });
@@ -263,6 +288,31 @@ function CreateKey({ open, onOpenChange, onCreated }: { open: boolean; onOpenCha
               />
             ))}
           </div>
+        )}
+        {conn.data?.client_certificates && (
+          <>
+            <Checkbox
+              checked={bind}
+              onChange={setBind}
+              label="Only with a client certificate"
+              description="The key is refused unless the request also presents this certificate, so a leaked key alone is useless."
+            />
+            {bind && (
+              <Field label="Client certificate" help="PEM, as in the client's .crt or .pem file. Not the private key.">
+                {(id) => (
+                  <Textarea
+                    id={id}
+                    required
+                    rows={6}
+                    className="font-mono text-[12px]"
+                    placeholder="-----BEGIN CERTIFICATE-----"
+                    value={pem}
+                    onChange={(e) => setPem(e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+          </>
         )}
         {error != null && <ErrorNote error={error} />}
       </form>

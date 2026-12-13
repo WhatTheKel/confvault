@@ -55,6 +55,8 @@ services:
       CONFVAULT_TLS_SELF_SIGNED: ${CONFVAULT_TLS_SELF_SIGNED:-false}
       CONFVAULT_TLS_DIR: /data/tls
       CONFVAULT_TLS_PQ: ${CONFVAULT_TLS_PQ:-prefer}
+      CONFVAULT_TLS_CLIENT_CA: ${CONFVAULT_TLS_CLIENT_CA:-}
+      CONFVAULT_TLS_CLIENT_CERT_REQUIRED: ${CONFVAULT_TLS_CLIENT_CERT_REQUIRED:-false}
       # Git export (turned on in Settings > Git export).
       CONFVAULT_GIT_DIR: /data/git
       GIT_SSL_CAINFO: ${GIT_SSL_CAINFO:-}

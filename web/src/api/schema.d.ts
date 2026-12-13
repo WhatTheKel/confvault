@@ -1491,6 +1491,11 @@ export interface components {
     schemas: {
         ApiKeyInfo: {
             /** Format: date-time */
+            client_cert_not_after?: string | null;
+            /** @description The key works only with this client certificate (SHA-256, hex). */
+            client_cert_sha256?: string | null;
+            client_cert_subject?: string | null;
+            /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             expires_at?: string | null;
@@ -1701,6 +1706,13 @@ export interface components {
             seq: number;
         };
         Connection: {
+            /** @description SHA-256 of the client certificate this connection presented. */
+            client_cert_sha256?: string | null;
+            /**
+             * @description Whether this server asks clients for a certificate (API keys can be
+             *     bound to one).
+             */
+            client_certificates: boolean;
             /** @description e.g. `X25519MLKEM768` (hybrid post-quantum) or `X25519`. */
             key_exchange?: string | null;
             post_quantum: boolean;
@@ -2069,6 +2081,12 @@ export interface components {
             user: components["schemas"]["User"];
         };
         NewApiKey: {
+            /**
+             * @description Bind the key to this client certificate (PEM; any intermediates
+             *     after it): the key is then accepted only over a connection that
+             *     presents it. Needs built-in HTTPS with a client CA.
+             */
+            client_certificate?: string | null;
             /**
              * Format: int64
              * @description Days until expiry; omit for no expiry.

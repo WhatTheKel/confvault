@@ -39,6 +39,7 @@ impl T {
             oidc: vec![],
             sources_dir: std::env::temp_dir(),
             tls: false,
+            client_cert_verifier: None,
             git_dir: None,
         };
         let state = AppState::new(

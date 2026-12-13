@@ -29,6 +29,7 @@ development. For a short introduction, see the [README](../README.md).
 - [One-off mode in Docker (no database)](#one-off-mode-in-docker-no-database)
 - [Writing a driver](#writing-a-driver)
 - [Performance](#performance)
+- [Device lab](#device-lab)
 - [Known limitations](#known-limitations)
 - [Development](#development)
 - [License](#license)
@@ -510,6 +511,33 @@ another machine, the sign-in page warns that the password would travel
 unencrypted. `GET /api/v1/connection` returns the same details:
 protocol, key exchange and whether it is post-quantum. Current Chrome, Edge
 and Firefox negotiate `X25519MLKEM768`; Chromium 148 did so in testing.
+
+**Client certificates (mTLS)**
+
+| Option (environment) | Meaning |
+|---|---|
+| `--tls-client-ca FILE` (`CONFVAULT_TLS_CLIENT_CA`) | Ask clients for a certificate signed by these CA certificates (PEM). Clients without one still connect and sign in as usual; a certificate from another CA, or an expired one, is refused during the handshake |
+| `--tls-client-cert-required` (`CONFVAULT_TLS_CLIENT_CERT_REQUIRED`) | Refuse every connection without a valid client certificate, browsers included |
+
+An API key can then be bound to a client certificate: tick *Only with a
+client certificate* when creating it under **API keys** and paste the
+certificate (PEM, not the private key), or send `client_certificate` to
+`POST /api/v1/api-keys`. Confvault checks that the certificate would be
+accepted, and from then on the key works only over a connection that
+presents that exact certificate; a copied key alone is refused with 401.
+The key list shows the certificate's subject, fingerprint and expiry.
+`GET /api/v1/connection` shows the SHA-256 fingerprint of the certificate
+your connection presented.
+
+```sh
+curl --cert client.pem --key client.key -H "Authorization: Bearer $KEY" \
+  https://confvault.example.com/api/v1/devices
+```
+
+A certificate on its own never signs anyone in: browsers send client
+certificates automatically, so they would let other websites act as the
+key's owner. Behind a reverse proxy that terminates TLS, Confvault does
+not see client certificates.
 
 ## Git export
 
@@ -1098,14 +1126,32 @@ log in to and answer than the simulator, so expect a pass to be bound by
 device response times: roughly devices × seconds per device ÷ concurrency.
 Raise `--concurrency`, or run more workers, to shorten it.
 
+## Device lab
+
+`examples/lab/` backs up real device software running in containers and
+checks the result. `examples/lab/netconf.sh` starts netopeer2, a NETCONF
+server, in Docker, adds a user with a password, and backs it up with the
+`netconf` driver. It then checks that the running configuration is in the
+backup, that the password is hidden, and that a second backup with nothing
+changed reports no change.
+
+```sh
+cargo build --release -p confvault-cli
+examples/lab/netconf.sh
+```
+
+The `lab` GitHub Actions workflow runs it weekly, when the NETCONF driver
+or the transports change, and on demand. Vendor operating systems are not
+in the lab yet: most are licensed or run only as virtual machines.
+
 ## Known limitations
 
 - The one-off `run` mode (no database) does not pin SSH host keys and cannot use jump hosts or SSH keys.
 - Jump hosts: one hop only (no chain of bastions); SSH private keys must be unencrypted. Inventory sources cannot name a jump host per device: set it on the device group, or on the device itself.
-- Built-in HTTPS has no client-certificate (mTLS) authentication and no HTTP-to-HTTPS redirect port.
+- Built-in HTTPS has no separate HTTP-to-HTTPS redirect port (plain HTTP on the HTTPS port is redirected). Client certificates work only when Confvault terminates TLS itself, not behind a reverse proxy, and revocation lists are not checked: to stop a certificate, revoke the API keys bound to it.
 - Config search covers each device's newest version only, not older history, and not retired devices.
 - The NetBox and LibreNMS sources were tested against mock servers built from their documented API formats, not against live instances. The MySQL and CSV/YAML sources were tested end to end.
-- Built-in drivers are written from vendor documentation and tested against simulated devices only; validate against real hardware before relying on them.
+- Built-in drivers are written from vendor documentation and tested against saved device output and simulated devices; only `netconf` also runs against real device software (see [Device lab](#device-lab)). Validate against real hardware before relying on them.
 - `fortinet_fortios` is for FortiGates without VDOMs; use `fortinet_fortios_vdom` for multi-VDOM ones. The Junos driver assumes a CLI (not root shell) login. On a multi-context ASA the ASA driver backs up only the context it logs in to.
 - MikroTik: put `+ct` after the username in the credential set (e.g. `backup+ct`) to turn off colours and terminal detection.
 - Aruba AOS-S: the backup account should log in as manager; an enable step that asks for a username is not supported.
@@ -1125,6 +1171,11 @@ cargo clippy --all-targets
 
 Database tests create a throwaway database each and are skipped when
 `DATABASE_URL` is unset.
+
+The `ci` GitHub Actions workflow runs formatting, clippy (warnings are
+errors) and all tests against PostgreSQL on every push to `main` and every
+pull request. It also checks that `web/openapi.json` and the GUI's API types
+match the code, and builds the GUI.
 
 Every built-in terminal driver is tested against saved device output in
 `crates/confvault-core/tests/fixtures/`: `<driver>.txt` holds the prompt

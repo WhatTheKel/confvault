@@ -65,6 +65,30 @@ pub struct ApiKeyInfo {
     pub last_used_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// The key works only with this client certificate (SHA-256, hex).
+    pub client_cert_sha256: Option<String>,
+    pub client_cert_subject: Option<String>,
+    pub client_cert_not_after: Option<DateTime<Utc>>,
+}
+
+/// A new API key; the token itself is never stored, only its hash.
+#[derive(Debug, Clone)]
+pub struct NewApiKey<'a> {
+    pub user_id: i64,
+    pub name: &'a str,
+    pub prefix: &'a str,
+    pub token_hash: &'a [u8],
+    pub permissions: Option<&'a [String]>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub client_cert: Option<&'a ClientCertBinding>,
+}
+
+/// The client certificate an API key is bound to.
+#[derive(Debug, Clone)]
+pub struct ClientCertBinding {
+    pub sha256: String,
+    pub subject: String,
+    pub not_after: Option<DateTime<Utc>>,
 }
 
 /// The owner and scope of a valid (unrevoked, unexpired) key or session.
@@ -76,6 +100,9 @@ pub struct Credential {
     pub key_id: Option<i64>,
     pub key_permissions: Option<Vec<String>>,
     pub last_seen_at: DateTime<Utc>,
+    /// SHA-256 of the client certificate the key is bound to (lowercase hex).
+    #[sqlx(default)]
+    pub client_cert_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -521,25 +548,22 @@ impl Store {
 
     // ---------- API keys ----------
 
-    pub async fn create_api_key(
-        &self,
-        user_id: i64,
-        name: &str,
-        prefix: &str,
-        token_hash: &[u8],
-        permissions: Option<&[String]>,
-        expires_at: Option<DateTime<Utc>>,
-    ) -> Result<i64> {
+    pub async fn create_api_key(&self, k: &NewApiKey<'_>) -> Result<i64> {
+        let client_cert = k.client_cert;
         Ok(sqlx::query_scalar(
-            "INSERT INTO api_keys (user_id, name, prefix, token_hash, permissions, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO api_keys (user_id, name, prefix, token_hash, permissions, expires_at,
+                                   client_cert_sha256, client_cert_subject, client_cert_not_after)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
-        .bind(user_id)
-        .bind(name)
-        .bind(prefix)
-        .bind(token_hash)
-        .bind(permissions)
-        .bind(expires_at)
+        .bind(k.user_id)
+        .bind(k.name)
+        .bind(k.prefix)
+        .bind(k.token_hash)
+        .bind(k.permissions)
+        .bind(k.expires_at)
+        .bind(client_cert.map(|c| &c.sha256))
+        .bind(client_cert.map(|c| &c.subject))
+        .bind(client_cert.and_then(|c| c.not_after))
         .fetch_one(&self.pool)
         .await?)
     }
@@ -548,7 +572,8 @@ impl Store {
     pub async fn api_key_credential(&self, token_hash: &[u8]) -> Result<Option<Credential>> {
         Ok(sqlx::query_as(
             "SELECT u.id AS user_id, u.username, k.id AS key_id, k.permissions AS key_permissions,
-                    COALESCE(k.last_used_at, '1970-01-01'::timestamptz) AS last_seen_at
+                    COALESCE(k.last_used_at, '1970-01-01'::timestamptz) AS last_seen_at,
+                    k.client_cert_sha256
              FROM api_keys k JOIN users u ON u.id = k.user_id
              WHERE k.token_hash = $1 AND k.revoked_at IS NULL
                AND (k.expires_at IS NULL OR k.expires_at > now()) AND u.enabled",
@@ -570,7 +595,8 @@ impl Store {
     pub async fn list_api_keys(&self, user_id: Option<i64>) -> Result<Vec<ApiKeyInfo>> {
         Ok(sqlx::query_as(
             "SELECT k.id, k.user_id, u.username, k.name, k.prefix, k.permissions, k.expires_at,
-                    k.last_used_at, k.created_at, k.revoked_at
+                    k.last_used_at, k.created_at, k.revoked_at,
+                    k.client_cert_sha256, k.client_cert_subject, k.client_cert_not_after
              FROM api_keys k JOIN users u ON u.id = k.user_id
              WHERE $1::bigint IS NULL OR k.user_id = $1
              ORDER BY k.created_at DESC",

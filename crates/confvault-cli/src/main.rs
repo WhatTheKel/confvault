@@ -161,6 +161,18 @@ enum Cmd {
         /// allowed) or `require` (TLS 1.3 with hybrid ML-KEM only).
         #[arg(long, env = "CONFVAULT_TLS_PQ", default_value = "prefer")]
         tls_pq: confvault_api::tls::PqMode,
+        /// Ask clients for a certificate signed by these CA certificates
+        /// (PEM). API keys can then be bound to a client certificate.
+        #[arg(long, env = "CONFVAULT_TLS_CLIENT_CA")]
+        tls_client_ca: Option<PathBuf>,
+        /// Refuse connections without a client certificate (browsers too).
+        #[arg(
+            long,
+            env = "CONFVAULT_TLS_CLIENT_CERT_REQUIRED",
+            default_value_t = false,
+            requires = "tls_client_ca"
+        )]
+        tls_client_cert_required: bool,
         /// Where the Git export repository is kept (when Git export is
         /// turned on in settings).
         #[arg(long, env = "CONFVAULT_GIT_DIR", default_value = "data/git")]
@@ -436,6 +448,8 @@ async fn run() -> Result<()> {
             tls_self_signed,
             tls_dir,
             tls_pq,
+            tls_client_ca,
+            tls_client_cert_required,
             git_dir,
         } => {
             let files = match (tls_cert, tls_key) {
@@ -446,12 +460,23 @@ async fn run() -> Result<()> {
                 }
                 _ => None,
             };
+            let client_verifier = match &tls_client_ca {
+                Some(_) if files.is_none() => bail!(
+                    "--tls-client-ca needs built-in HTTPS (--tls-cert and --tls-key, or --tls-self-signed)"
+                ),
+                Some(ca) => Some(confvault_api::tls::client_verifier(
+                    ca,
+                    tls_client_cert_required,
+                )?),
+                None => None,
+            };
             let tls = files
                 .map(|(cert, key)| {
                     confvault_api::tls::server_config(&confvault_api::tls::TlsConfig {
                         cert,
                         key,
                         pq: tls_pq,
+                        client_verifier: client_verifier.clone(),
                     })
                 })
                 .transpose()?;
@@ -476,6 +501,7 @@ async fn run() -> Result<()> {
                 oidc,
                 sources_dir: cli.sources_dir.clone(),
                 tls: tls.is_some(),
+                client_cert_verifier: client_verifier,
                 git_dir: Some(git_dir),
             };
             let live = Arc::new(LiveDrivers::new(drivers));

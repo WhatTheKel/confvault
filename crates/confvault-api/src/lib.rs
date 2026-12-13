@@ -67,6 +67,9 @@ pub struct ApiConfig {
     pub sources_dir: std::path::PathBuf,
     /// Serving HTTPS directly (also marks cookies `Secure`).
     pub tls: bool,
+    /// Checks client certificates when built-in HTTPS asks for them; API
+    /// keys can be bound to a certificate only then.
+    pub client_cert_verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
     /// Where this server keeps the Git export repository. `None`: this
     /// process does not export.
     pub git_dir: Option<std::path::PathBuf>,

@@ -3705,6 +3705,26 @@
           "created_at"
         ],
         "properties": {
+          "client_cert_not_after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "client_cert_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key works only with this client certificate (SHA-256, hex)."
+          },
+          "client_cert_subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -4331,9 +4351,21 @@
         "type": "object",
         "required": [
           "tls",
-          "post_quantum"
+          "post_quantum",
+          "client_certificates"
         ],
         "properties": {
+          "client_cert_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the client certificate this connection presented."
+          },
+          "client_certificates": {
+            "type": "boolean",
+            "description": "Whether this server asks clients for a certificate (API keys can be\nbound to one)."
+          },
           "key_exchange": {
             "type": [
               "string",
@@ -5346,6 +5378,13 @@
           "name"
         ],
         "properties": {
+          "client_certificate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Bind the key to this client certificate (PEM; any intermediates\nafter it): the key is then accepted only over a connection that\npresents it. Needs built-in HTTPS with a client CA."
+          },
           "expires_in_days": {
             "type": [
               "integer",

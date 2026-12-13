@@ -23,7 +23,10 @@ mod syslog;
 mod versions;
 
 pub use audit::{AuditEntry, AuditQuery, AuditRecord, LoginFailures};
-pub use auth::{ApiKeyInfo, Credential, LoginUser, Role, SsoGroupMapping, User, UserPatch};
+pub use auth::{
+    ApiKeyInfo, ClientCertBinding, Credential, LoginUser, NewApiKey, Role, SsoGroupMapping, User,
+    UserPatch,
+};
 pub use compliance::{ComplianceResult, ComplianceRule, RuleInput, RuleKind};
 pub use crypto::{Crypto, CryptoError};
 pub use devices::{

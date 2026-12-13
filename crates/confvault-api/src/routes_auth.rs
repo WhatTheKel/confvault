@@ -349,6 +349,11 @@ struct Connection {
     /// e.g. `X25519MLKEM768` (hybrid post-quantum) or `X25519`.
     key_exchange: Option<String>,
     post_quantum: bool,
+    /// Whether this server asks clients for a certificate (API keys can be
+    /// bound to one).
+    client_certificates: bool,
+    /// SHA-256 of the client certificate this connection presented.
+    client_cert_sha256: Option<String>,
 }
 
 /// How this request's connection to Confvault is protected.
@@ -356,19 +361,27 @@ struct Connection {
 /// Permission: none (public).
 #[utoipa::path(get, path = "/connection", tag = "auth", security(()),
     responses((status = 200, body = Connection)))]
-async fn connection(tls: Option<axum::Extension<crate::tls::TlsInfo>>) -> Json<Connection> {
+async fn connection(
+    State(s): State<AppState>,
+    tls: Option<axum::Extension<crate::tls::TlsInfo>>,
+) -> Json<Connection> {
+    let client_certificates = s.cfg.client_cert_verifier.is_some();
     Json(match tls {
         Some(axum::Extension(t)) => Connection {
             tls: true,
             version: Some(t.version),
             key_exchange: Some(t.key_exchange),
             post_quantum: t.post_quantum,
+            client_certificates,
+            client_cert_sha256: t.client_cert_sha256,
         },
         None => Connection {
             tls: false,
             version: None,
             key_exchange: None,
             post_quantum: false,
+            client_certificates,
+            client_cert_sha256: None,
         },
     })
 }

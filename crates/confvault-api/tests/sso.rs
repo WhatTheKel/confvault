@@ -258,6 +258,7 @@ async fn sign_in_with_several_providers() {
         ],
         sources_dir: std::env::temp_dir(),
         tls: false,
+        client_cert_verifier: None,
         git_dir: None,
     };
     let state = AppState::new(
@@ -460,6 +461,7 @@ async fn provider_ids_are_checked() {
             oidc,
             sources_dir: std::env::temp_dir(),
             tls: false,
+            client_cert_verifier: None,
             git_dir: None,
         };
         let drivers = || Arc::new(LiveDrivers::new(Drivers::builtin().unwrap()));

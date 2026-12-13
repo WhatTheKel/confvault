@@ -584,6 +584,10 @@ struct NewApiKey {
     permissions: Option<Vec<String>>,
     /// Days until expiry; omit for no expiry.
     expires_in_days: Option<i64>,
+    /// Bind the key to this client certificate (PEM; any intermediates
+    /// after it): the key is then accepted only over a connection that
+    /// presents it. Needs built-in HTTPS with a client CA.
+    client_certificate: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -624,24 +628,42 @@ async fn create_api_key(
         Some(d) => Some(Utc::now() + chrono::Duration::days(d)),
         None => None,
     };
+    let binding = match k.client_certificate.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(pem) => {
+            let verifier = s.cfg.client_cert_verifier.as_deref().ok_or_else(|| {
+                ApiError::bad_request(
+                    "this server does not ask for client certificates: \
+                     set CONFVAULT_TLS_CLIENT_CA with built-in HTTPS",
+                )
+            })?;
+            Some(crate::tls::client_cert_binding(pem, verifier).map_err(ApiError::bad_request)?)
+        }
+    };
     let token = format!("{API_KEY_PREFIX}{}", random_token());
     let prefix: String = token.chars().take(API_KEY_PREFIX.len() + 6).collect();
     let id = s
         .store
-        .create_api_key(
-            p.user_id,
-            k.name.trim(),
-            &prefix,
-            &sha256(&token),
-            k.permissions.as_deref(),
+        .create_api_key(&confvault_store::NewApiKey {
+            user_id: p.user_id,
+            name: k.name.trim(),
+            prefix: &prefix,
+            token_hash: &sha256(&token),
+            permissions: k.permissions.as_deref(),
             expires_at,
-        )
+            client_cert: binding.as_ref(),
+        })
         .await?;
     s.store
         .audit(&p.audit(
             "api_key.create",
             Some(format!("#{id} {}", k.name.trim())),
-            Some(serde_json::json!({"permissions": k.permissions, "expires_at": expires_at})),
+            Some(serde_json::json!({
+                "permissions": k.permissions,
+                "expires_at": expires_at,
+                "client_cert_sha256": binding.as_ref().map(|b| &b.sha256),
+                "client_cert_subject": binding.as_ref().map(|b| &b.subject),
+            })),
         ))
         .await?;
     Ok((

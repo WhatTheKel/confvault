@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Upgrading
+
+- The database schema is updated on start (migration 0018); no manual step.
+
+### New
+
+- Client certificates (mTLS): with built-in HTTPS, `CONFVAULT_TLS_CLIENT_CA`
+  asks clients for a certificate signed by that CA (optional, or required
+  with `CONFVAULT_TLS_CLIENT_CERT_REQUIRED`). An API key can be bound to one
+  client certificate and is then accepted only together with it.
+
 ## 0.2.0 (2026-12-11)
 
 ### Upgrading

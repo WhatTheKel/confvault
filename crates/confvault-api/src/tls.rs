@@ -3,6 +3,11 @@
 //! The certificate and key are PEM files, re-read when they change on disk
 //! (cert-manager or ACME renewals need no restart). `X25519MLKEM768` is
 //! offered first; in `require` mode it is the only key exchange accepted.
+//!
+//! With a client CA, clients are asked for a certificate signed by it
+//! (required on every connection, or optional). The certificate a
+//! connection presented is passed to handlers as part of [`TlsInfo`]; API
+//! keys bound to a certificate are accepted only together with it.
 
 use axum::Router;
 use axum::extract::{ConnectInfo, Request};
@@ -14,10 +19,12 @@ use hyper_util::server::graceful::GracefulShutdown;
 use hyper_util::service::TowerToHyperService;
 use rustls::crypto::aws_lc_rs::{self as provider, kx_group};
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
-use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
+use rustls::server::danger::ClientCertVerifier;
+use rustls::server::{ClientHello, ResolvesServerCert, WebPkiClientVerifier};
 use rustls::sign::CertifiedKey;
-use rustls::{ServerConfig, version};
+use rustls::{RootCertStore, ServerConfig, version};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
@@ -48,6 +55,9 @@ pub struct TlsConfig {
     pub cert: PathBuf,
     pub key: PathBuf,
     pub pq: PqMode,
+    /// Checks client certificates (see [`client_verifier`]); `None`: none
+    /// are asked for.
+    pub client_verifier: Option<Arc<dyn ClientCertVerifier>>,
 }
 
 /// How a request's connection is protected (a request extension).
@@ -58,6 +68,70 @@ pub struct TlsInfo {
     /// e.g. `X25519MLKEM768`.
     pub key_exchange: String,
     pub post_quantum: bool,
+    /// SHA-256 of the client certificate the connection presented
+    /// (lowercase hex), already verified against the client CA.
+    pub client_cert_sha256: Option<String>,
+}
+
+/// SHA-256 of a DER certificate, as lowercase hex.
+pub fn cert_sha256(der: &[u8]) -> String {
+    Sha256::digest(der)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A verifier for client certificates signed by the CA certificates in the
+/// PEM file `ca`. With `required`, every connection must present one;
+/// otherwise clients may connect without (and sign in as usual).
+pub fn client_verifier(ca: &Path, required: bool) -> anyhow::Result<Arc<dyn ClientCertVerifier>> {
+    use anyhow::Context;
+    let mut roots = RootCertStore::empty();
+    for c in
+        CertificateDer::pem_file_iter(ca).with_context(|| format!("reading {}", ca.display()))?
+    {
+        let c = c.with_context(|| format!("parsing {}", ca.display()))?;
+        roots
+            .add(c)
+            .with_context(|| format!("{}: not a usable CA certificate", ca.display()))?;
+    }
+    anyhow::ensure!(
+        !roots.is_empty(),
+        "{} contains no certificate",
+        ca.display()
+    );
+    let mut b = WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(provider::default_provider()),
+    );
+    if !required {
+        b = b.allow_unauthenticated();
+    }
+    Ok(b.build()?)
+}
+
+/// A client certificate (PEM, leaf first, then any intermediates) to bind an
+/// API key to: checked against `verifier` so it can actually be used.
+pub fn client_cert_binding(
+    pem: &str,
+    verifier: &dyn ClientCertVerifier,
+) -> Result<confvault_store::ClientCertBinding, String> {
+    let chain = CertificateDer::pem_slice_iter(pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("not a PEM certificate: {e}"))?;
+    let (leaf, intermediates) = chain
+        .split_first()
+        .ok_or("no certificate found (expected -----BEGIN CERTIFICATE-----)")?;
+    verifier
+        .verify_client_cert(leaf, intermediates, UnixTime::now())
+        .map_err(|e| format!("this certificate would not be accepted: {e}"))?;
+    let (_, parsed) = x509_parser::parse_x509_certificate(leaf)
+        .map_err(|e| format!("cannot read the certificate: {e}"))?;
+    Ok(confvault_store::ClientCertBinding {
+        sha256: cert_sha256(leaf),
+        subject: parsed.subject().to_string(),
+        not_after: chrono::DateTime::from_timestamp(parsed.validity().not_after.timestamp(), 0),
+    })
 }
 
 /// Serves the certificate currently on disk.
@@ -120,10 +194,13 @@ pub fn server_config(cfg: &TlsConfig) -> anyhow::Result<Arc<ServerConfig>> {
         PqMode::Prefer => &[&version::TLS13, &version::TLS12],
         PqMode::Require => &[&version::TLS13],
     };
-    let mut config = ServerConfig::builder_with_provider(Arc::new(provider))
-        .with_protocol_versions(versions)?
-        .with_no_client_auth()
-        .with_cert_resolver(resolver.clone());
+    let builder =
+        ServerConfig::builder_with_provider(Arc::new(provider)).with_protocol_versions(versions)?;
+    let builder = match &cfg.client_verifier {
+        Some(v) => builder.with_client_cert_verifier(v.clone()),
+        None => builder.with_no_client_auth(),
+    };
+    let mut config = builder.with_cert_resolver(resolver.clone());
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
 
     let watch = cfg.clone();
@@ -300,6 +377,10 @@ pub async fn serve(
                     .unwrap_or_default(),
                 post_quantum: key_exchange.contains("MLKEM"),
                 key_exchange,
+                client_cert_sha256: conn
+                    .peer_certificates()
+                    .and_then(|c| c.first())
+                    .map(|c| cert_sha256(c)),
             };
             let svc = app
                 .map_request(move |mut req: Request<Incoming>| {

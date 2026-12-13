@@ -340,6 +340,19 @@ impl FromRequestParts<AppState> for Principal {
                 .api_key_credential(&sha256(token))
                 .await?
                 .ok_or_else(ApiError::unauthorized)?;
+            // A key bound to a client certificate needs that certificate on
+            // this connection (verified by TLS against the client CA).
+            if let Some(bound) = &cred.client_cert_sha256 {
+                let presented = parts
+                    .extensions
+                    .get::<crate::tls::TlsInfo>()
+                    .and_then(|t| t.client_cert_sha256.as_deref());
+                if presented != Some(bound.as_str()) {
+                    return Err(ApiError::unauthorized_because(
+                        "this API key is only accepted with its client certificate",
+                    ));
+                }
+            }
             if let Some(id) = cred.key_id
                 && chrono::Utc::now() - cred.last_seen_at > chrono::Duration::seconds(60)
             {
