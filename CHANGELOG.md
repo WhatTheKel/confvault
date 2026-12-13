@@ -14,6 +14,8 @@
   client certificate and is then accepted only together with it.
 - Device lab: `examples/lab/netconf.sh` backs up a real NETCONF server in
   Docker and checks the backup; a GitHub Actions workflow runs it.
+- Continuous integration: formatting, clippy, all tests against PostgreSQL
+  and the GUI build run on every push and pull request.
 
 ## 0.2.0 (2026-12-11)
 

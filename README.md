@@ -1,5 +1,7 @@
 # Confvault
 
+[![ci](https://github.com/WhatTheKel/confvault/actions/workflows/ci.yml/badge.svg)](https://github.com/WhatTheKel/confvault/actions/workflows/ci.yml)
+
 **Automatic configuration backups for your network devices.**
 
 Confvault logs in to your routers, switches, firewalls and console servers on
