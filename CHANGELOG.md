@@ -12,6 +12,8 @@
   asks clients for a certificate signed by that CA (optional, or required
   with `CONFVAULT_TLS_CLIENT_CERT_REQUIRED`). An API key can be bound to one
   client certificate and is then accepted only together with it.
+- Device lab: `examples/lab/netconf.sh` backs up a real NETCONF server in
+  Docker and checks the backup; a GitHub Actions workflow runs it.
 
 ## 0.2.0 (2026-12-11)
 

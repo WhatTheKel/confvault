@@ -1,0 +1,30 @@
+# Back up real device software running in containers (examples/lab).
+name: lab
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - "crates/confvault-core/drivers/netconf.yaml"
+      - "crates/confvault-transport/**"
+      - "examples/lab/**"
+      - ".github/workflows/lab.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  netconf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The GUI is not needed here; the build only needs its folder.
+      - run: mkdir -p web/dist
+      - run: cargo build --release --locked -p confvault-cli
+      - run: examples/lab/netconf.sh
