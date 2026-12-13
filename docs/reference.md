@@ -482,8 +482,10 @@ How it works:
   `AllowTcpForwarding yes`, the default).
 - Each worker keeps one SSH connection per jump host and opens a tunnel on it
   for every device, so the bastion sees one login per worker, not one per
-  device. Devices behind it can use SSH or Telnet. Group concurrency limits
-  still apply.
+  device. Every way of reaching a device works through it: SSH, Telnet, SCP,
+  NETCONF and HTTP(S) APIs. The bastion must be able to reach each device on
+  the port it is backed up on: 22, 23, 830 for NETCONF, 443 or 80 for APIs,
+  or the device's own port. Group concurrency limits still apply.
 - The jump host's SSH key is trusted on first use and pinned, like a device's.
   If it changes, backups through it fail until you press **Reset key** on the
   Jump hosts page (`POST /api/v1/jump-hosts/{name}/reset-host-key`). Changing a

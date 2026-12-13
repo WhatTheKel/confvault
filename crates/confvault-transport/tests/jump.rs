@@ -828,3 +828,47 @@ async fn netconf_get_config_in_both_framings() {
         .unwrap();
     assert_eq!(format!("{e:#}"), "NETCONF: unknown operation");
 }
+
+#[tokio::test]
+async fn netconf_through_a_jump_host() {
+    let d = Driver::from_yaml("name: nc\nnetconf: {}\n", "t").unwrap();
+    let jump_srv = fake("jpw", None);
+    let jump_logins = jump_srv.logins.clone();
+    let jump = password_jump(1, ssh_server(jump_srv).await, "jpw");
+    let mut dev = fake("devpw", None);
+    dev.netconf_1_1 = true;
+    let dev_logins = dev.logins.clone();
+    let pool = JumpPool::new();
+    let target = Target {
+        host: "127.0.0.1",
+        port: Some(ssh_server(dev).await),
+        transport: "ssh",
+        trusted_host_key: None,
+        private_key: None,
+        via: Some((&pool, &jump)),
+    };
+    for _ in 0..2 {
+        let f = fetch(&target, &d, &creds("devpw"), T, true).await.unwrap();
+        assert!(
+            f.snapshot.contains("<host-name>r1</host-name>"),
+            "{}",
+            f.snapshot
+        );
+        assert_eq!(f.transport, "netconf");
+        assert!(f.host_key.unwrap().starts_with("ssh-ed25519 "));
+        assert!(f.jump_host_key.unwrap().starts_with("ssh-ed25519 "));
+    }
+    assert_eq!(
+        jump_logins.load(Ordering::SeqCst),
+        1,
+        "one jump login, shared"
+    );
+    assert_eq!(dev_logins.load(Ordering::SeqCst), 2);
+
+    // A wrong device password is the device's failure, not the jump host's.
+    let e = fetch(&target, &d, &creds("wrong"), T, true)
+        .await
+        .err()
+        .unwrap();
+    assert!(is_auth_failure(&e), "{e:#}");
+}
