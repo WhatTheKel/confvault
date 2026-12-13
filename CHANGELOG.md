@@ -17,6 +17,13 @@
 - Continuous integration: formatting, clippy, all tests against PostgreSQL
   and the GUI build run on every push and pull request.
 
+### Testing
+
+- NETCONF backups through a jump host are tested, sharing one bastion login
+  across backups. The reference now lists every transport that works
+  through a jump host (SSH, Telnet, SCP, NETCONF, HTTP(S) APIs) and the
+  ports the bastion must reach.
+
 ## 0.2.0 (2026-12-11)
 
 ### Upgrading
