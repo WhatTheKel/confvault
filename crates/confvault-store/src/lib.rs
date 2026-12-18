@@ -177,9 +177,37 @@ pub struct SessionLock(#[allow(dead_code)] sqlx::pool::PoolConnection<sqlx::Post
 pub mod testing {
     use super::*;
     use sqlx::AssertSqlSafe;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     static N: AtomicU32 = AtomicU32::new(0);
+    static SWEPT: AtomicBool = AtomicBool::new(false);
+
+    /// Drops test databases left by earlier runs. Each is named
+    /// `confvault_test_{pid}_{n}_{micros}`; only those over an hour old are
+    /// dropped, so a test run going on at the same time is left alone.
+    async fn sweep(admin: &PgPool) {
+        let cutoff = chrono::Utc::now().timestamp_micros() - 3_600_000_000;
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT datname FROM pg_database WHERE datname LIKE 'confvault\\_test\\_%'",
+        )
+        .fetch_all(admin)
+        .await
+        .unwrap_or_default();
+        for name in names {
+            let old = name
+                .rsplit('_')
+                .next()
+                .and_then(|t| t.parse::<i64>().ok())
+                .is_some_and(|t| t < cutoff);
+            if old {
+                let _ = sqlx::query(AssertSqlSafe(format!(
+                    "DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)"
+                )))
+                .execute(admin)
+                .await;
+            }
+        }
+    }
 
     pub async fn store() -> Option<Store> {
         let Ok(url) = std::env::var("DATABASE_URL") else {
@@ -187,6 +215,9 @@ pub mod testing {
             return None;
         };
         let admin = PgPool::connect(&url).await.expect("connect DATABASE_URL");
+        if !SWEPT.swap(true, Ordering::Relaxed) {
+            sweep(&admin).await;
+        }
         let name = format!(
             "confvault_test_{}_{}_{}",
             std::process::id(),

@@ -1171,8 +1171,10 @@ DATABASE_URL=postgres://confvault:devpass@127.0.0.1:55432/confvault cargo test
 cargo clippy --all-targets
 ```
 
-Database tests create a throwaway database each and are skipped when
-`DATABASE_URL` is unset.
+Database tests create a throwaway database each (`confvault_test_*`) and are
+skipped when `DATABASE_URL` is unset. Each test run first drops the ones
+left by runs more than an hour old, so they do not pile up; only the latest
+run's databases stay, for looking into a failure.
 
 The `ci` GitHub Actions workflow runs formatting, clippy (warnings are
 errors) and all tests against PostgreSQL on every push to `main` and every

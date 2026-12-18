@@ -23,6 +23,9 @@
   across backups. The reference now lists every transport that works
   through a jump host (SSH, Telnet, SCP, NETCONF, HTTP(S) APIs) and the
   ports the bastion must reach.
+- Database tests no longer leave their throwaway databases behind for good:
+  each test run drops the ones from runs more than an hour old. Before,
+  every run added about 9 MB per test to the development database.
 
 ## 0.2.0 (2026-12-11)
 
